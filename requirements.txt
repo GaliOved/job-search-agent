@@ -1,0 +1,8 @@
+# Runtime
+anthropic==2.22.0       # official Claude API SDK
+pydantic==2.14.4        # validated, structured tool output
+pypdf==7.4.1            # extract text from the CV PDF
+python-dotenv==1.2.4    # load the API key from .env
+
+# Development
+pytest==9.2.0
