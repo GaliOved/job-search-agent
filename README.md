@@ -41,21 +41,36 @@ Python 3.12+ · Anthropic Python SDK · pydantic · SQLite · pypdf · Streamlit
 
 ## Setup
 
-```powershell
+```bash
 git clone https://github.com/GaliOved/job-search-agent.git
 cd job-search-agent
-python -m venv .venv
-.\.venv\Scripts\Activate.ps1      # macOS/Linux: source .venv/bin/activate
+python3 -m venv .venv
+source .venv/bin/activate         # Windows PowerShell: .\.venv\Scripts\Activate.ps1
 pip install -r requirements.txt
-copy .env.example .env            # macOS/Linux: cp .env.example .env
+cp .env.example .env              # Windows: copy .env.example .env
 ```
 
 Then open `.env` and add your Anthropic API key.
 
+## Usage
+
+Start the chat (with the virtual environment active):
+
+```bash
+python -m job_agent.cli
+```
+
+Type a message in Hebrew or English. Commands: `/reset` starts a new conversation,
+`/help` shows the commands, `/exit` quits.
+
+After each answer the chat shows how many tokens were used and an estimated cost.
+The default model is the cheapest one (`claude-haiku-5-5`); to use another model,
+set `ANTHROPIC_MODEL` in `.env`.
+
 ## Roadmap
 
 - [x] Project setup
-- [ ] Basic chat with the Claude API
+- [x] Basic chat with the Claude API
 - [ ] Agent loop + `read_cv` tool
 - [ ] Job tools: `search_jobs`, `get_job_details`, `analyze_match`
 - [ ] Job tracker (SQLite)
