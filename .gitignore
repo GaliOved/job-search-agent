@@ -8,8 +8,9 @@
 private/*
 !private/README.md
 
-# Extra safety net: no PDFs or databases anywhere,
+# Extra safety net: no log files, PDFs or databases anywhere,
 # except the fake sample CV used for tests and the demo.
+*.log
 *.pdf
 !sample_data/*.pdf
 *.db
