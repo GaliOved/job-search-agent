@@ -61,9 +61,10 @@ python -m job_agent.cli
 ```
 
 Type a message in Hebrew or English. Commands: `/reset` starts a new conversation,
-`/help` shows the commands, `/exit` quits.
+`/stats` shows usage so far, `/help` shows the commands, `/exit` quits.
 
-After each answer the chat shows how many tokens were used and an estimated cost.
+After each answer the chat shows how many tokens were used and an estimated cost
+(for that answer and for the whole session).
 The default model is the cheapest one (`claude-haiku-5-5`); to use another model,
 set `ANTHROPIC_MODEL` in `.env`.
 

@@ -20,7 +20,10 @@ Be concise and practical.
 You cannot search the web or read files yet. Never invent job postings,
 companies, links, or facts about the user. If you don't know, say so."""
 
-HELP_TEXT = "Commands: /reset - start a new conversation, /help - show this, /exit - quit"
+HELP_TEXT = (
+    "Commands: /reset - start a new conversation, /stats - show usage so far, "
+    "/help - show this, /exit - quit"
+)
 
 
 def ask_claude(client: anthropic.Anthropic, messages: list[MessageParam]) -> Message:
@@ -84,7 +87,9 @@ def run_chat() -> None:
     # a couple of times before it raises an exception.
     client = anthropic.Anthropic(api_key=api_key)
     messages: list[MessageParam] = []
-    total_cost = 0.0
+    # Money spent since the program started. /reset clears the conversation,
+    # not the spending, so this keeps counting across conversations.
+    session_cost = 0.0
 
     print(f"Job search chat - model: {config.MODEL}")
     print(HELP_TEXT)
@@ -101,7 +106,13 @@ def run_chat() -> None:
             continue
         if user_input == "/reset":
             messages = []
-            print("Started a new conversation.")
+            print("Started a new conversation. (The session cost keeps counting.)")
+            continue
+        if user_input == "/stats":
+            print(
+                f"Model: {config.MODEL} | messages in this conversation: {len(messages)} | "
+                f"estimated cost this session: ~${session_cost:.6f}"
+            )
             continue
 
         messages.append({"role": "user", "content": user_input})
@@ -130,9 +141,9 @@ def run_chat() -> None:
         if cost is None:
             cost_text = "cost unknown for this model"
         else:
-            total_cost += cost
+            session_cost += cost
             # 6 decimals: one cheap-model answer can cost less than $0.0001.
-            cost_text = f"~${cost:.6f} (conversation total ~${total_cost:.6f})"
+            cost_text = f"~${cost:.6f} (session total ~${session_cost:.6f})"
         print(f"[tokens: {usage.input_tokens} in / {usage.output_tokens} out | {cost_text}]")
 
 
