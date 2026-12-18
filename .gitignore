@@ -1,0 +1,33 @@
+# --- Secrets: never commit ---
+.env
+.env.*
+!.env.example
+
+# --- Personal data: never commit ---
+# Real CV, job tracker database and agent logs all live in private/.
+private/*
+!private/README.md
+
+# Extra safety net: no PDFs or databases anywhere,
+# except the fake sample CV used for tests and the demo.
+*.pdf
+!sample_data/*.pdf
+*.db
+*.sqlite
+*.sqlite3
+
+# --- Python ---
+.venv/
+__pycache__/
+*.py[cod]
+
+# --- Testing ---
+.pytest_cache/
+.coverage
+htmlcov/
+
+# --- Editors and OS ---
+.vscode/
+.idea/
+Thumbs.db
+.DS_Store
