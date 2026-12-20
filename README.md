@@ -67,7 +67,7 @@ question ──► send the conversation + the tool list to Claude
     the model remembering a rule - and a job abroad costs no tokens for its text - *done*
   - **Company lists and `scan_companies`:** web search returns many postings that have
     already closed, but a company's own job board only shows open positions. So the agent
-    also scans the boards of a default list of 45 Israeli tech companies
+    also scans the boards of a default list of 86 tech companies with positions in Israel
     (`default_companies.json`) and of companies the user added. The code keeps technical
     positions in Israel - anything related to code, such as software, data, cyber or QA, at
     any level - and the agent can narrow them by experience level (entry, mid, senior) or by
