@@ -50,9 +50,16 @@ question ──► send the conversation + the tool list to Claude
   - `web_search` - search the web for job postings (Claude's built-in web search tool) - *done*
   - `web_fetch` - read a posting from its URL (Claude's built-in web fetch tool); pasting
     the posting into the chat always works as a fallback - *done*
-  - `analyze_match` - score a job against my CV (1-10), with matching and missing skills
-    and what to emphasize. A separate request with structured outputs, validated by
-    pydantic - *done*
+  - `analyze_match` - score a job against my CV, from 1 to 10. The model checks each
+    requirement of the posting against the CV (met / partial / missing) in a separate
+    request with structured outputs, validated by pydantic. Then **the code computes the
+    score** with a fixed formula: a required item counts double, a partial match counts
+    half, and `score = 1 + 9 x earned / possible`. The same checks always give the same
+    score, and every point can be explained - *done*
+  - **Find jobs that fit:** ask "find me jobs that fit my CV", and the agent searches,
+    fetches up to 3 promising postings, analyzes each one and lists them by score.
+    Postings it cannot fetch (many career sites need JavaScript) are listed with their
+    links, to open or paste with `/paste`.
   - `save_job` / `list_jobs` / `update_status` - a job tracker in SQLite
   - `draft_cover_letter` - a tailored cover letter based only on facts from my CV
 - **Limits:** a maximum number of steps and a cost limit per request - *done*
