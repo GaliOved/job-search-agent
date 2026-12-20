@@ -6,6 +6,7 @@ import pytest
 
 from job_agent import companies, config
 from job_agent.companies import Company, CompanyListError, greenhouse_guesses
+from job_agent.job_boards import PositionSummary
 from job_agent.tools import execute_tool
 
 GH_API = "https://boards-api.greenhouse.io/v1/boards"
@@ -70,7 +71,7 @@ def test_find_company_by_guessing_the_greenhouse_board(web, lists):
     assert not outcome.is_error
     assert "Found: Cato Networks (Greenhouse)" in outcome.content
     assert "Open positions in Israel: 1 (of 2 in all)" in outcome.content
-    assert "Junior, student or intern positions among them: 1" in outcome.content
+    assert "Technical positions among them: 1, of them entry level: 1" in outcome.content
     assert "confirm" in outcome.content
 
 
@@ -145,30 +146,90 @@ def test_damaged_list_is_a_clear_error(lists):
 # --- The scan --------------------------------------------------------------------
 
 
-def test_scan_keeps_fitting_positions_in_israel_from_both_lists(web, lists):
+def position(title, level=""):
+    return PositionSummary(title, "Tel Aviv", level, "", "", True)
+
+
+@pytest.mark.parametrize(
+    "title",
+    [
+        "Junior C# Software Developer", "Embedded Infrastructure Engineer", "DBA",
+        "Junior Business Data Analyst", "Machine Learning Developer", "SOC Analyst",
+        "QA Automation Engineer", "DevOps Engineer", "Head of Data & AI", "C++ Developer",
+        "Student Verification Engineer", "Cyber Security Researcher", "מפתחת תוכנה",
+    ],
+)
+def test_technical_positions(title):
+    assert companies.is_technical(position(title))
+
+
+@pytest.mark.parametrize(
+    "title",
+    [
+        "Subsidiaries Assistant Controller", "Junior Sales Manager", "Sales Engineer",
+        "Office & Welfare Admin (Student / Temp)", "Fraud Analyst - Student position",
+        "Debug Technician", "Junior Hardware Engineer", "Account Executive",
+        "Talent Acquisition Specialist", "Product Marketing Manager", "Product Designer",
+    ],
+)
+def test_non_technical_positions(title):
+    assert not companies.is_technical(position(title))
+
+
+@pytest.mark.parametrize(
+    ("title", "experience_level", "level"),
+    [
+        ("Junior Backend Developer", "", "entry"),
+        ("QA Engineer", "Entry-level", "entry"),  # from the board's experience level
+        ("Senior Data Engineer", "", "senior"),
+        ("Backend Team Lead", "", "senior"),
+        ("Backend Developer", "Mid-level", "mid"),
+        ("Internal Tools Developer", "", "mid"),  # "Internal" is not "intern"
+    ],
+)
+def test_levels(title, experience_level, level):
+    for each in companies.LEVELS:
+        expected = each in ("any", level)
+        assert companies.level_fits(position(title, experience_level), each) is expected
+
+
+def test_scan_keeps_technical_positions_in_israel_from_both_lists(web, lists):
     lists(Company("Similarweb", "Greenhouse", "https://job-boards.greenhouse.io/similarweb"))
     web.pages[f"{GH_API}/similarweb/jobs"] = (200, gh_jobs(
         "Similarweb",
         ("Junior Data Analyst", "Tel Aviv"),
-        ("Junior Developer", "London"),  # not in Israel
-        ("Senior Engineer", "Tel Aviv"),  # not junior
-        ("Internal Tools Developer", "Herzliya"),  # "Internal" is not "intern"
+        ("Senior Backend Engineer", "Tel Aviv"),
+        ("Data Engineer", "London"),  # not in Israel
+        ("Account Executive", "Tel Aviv"),  # not technical
     ))
     web.pages[COMEET_BOARD] = (200, comeet_company_page(
-        ("QA Engineer", "Haifa", "IL", "Entry-level"),  # fits by experience level
-        ("Backend Developer", "Haifa", "IL", "Senior"),
+        ("QA Engineer", "Haifa", "IL", "Entry-level"),
+        ("Sales Manager", "Haifa", "IL", "Senior"),
     ))
     execute_tool("add_company", {"board_url": COMEET_BOARD})
 
-    outcome = execute_tool("scan_companies", {})
+    text = execute_tool("scan_companies", {}).content
 
-    text = outcome.content
     assert "Scanned the job boards of 2 companies" in text
-    assert "Found 2" in text
+    assert "(level: any)" in text
+    assert "Found 3" in text
     assert "Similarweb | Junior Data Analyst | Tel Aviv" in text
+    assert "Similarweb | Senior Backend Engineer | Tel Aviv" in text
     assert "Example Ltd | QA Engineer | Haifa" in text
-    for left_out in ("London", "Senior Engineer", "Internal Tools", "Backend Developer"):
+    for left_out in ("London", "Account Executive", "Sales Manager"):
         assert left_out not in text
+
+
+def test_scan_at_one_level(web, lists):
+    lists(Company("Similarweb", "Greenhouse", "https://job-boards.greenhouse.io/similarweb"))
+    web.pages[f"{GH_API}/similarweb/jobs"] = (200, gh_jobs(
+        "Similarweb", ("Junior Data Analyst", "Tel Aviv"), ("Senior Backend Engineer", "Tel Aviv")
+    ))
+
+    text = execute_tool("scan_companies", {"level": "senior"}).content
+
+    assert "Senior Backend Engineer" in text
+    assert "Junior Data Analyst" not in text
 
 
 def test_scan_with_other_title_words(web, lists):
@@ -188,11 +249,11 @@ def test_scan_reports_boards_it_could_not_read_and_goes_on(web, lists):
         Company("Gone", "Greenhouse", "https://job-boards.greenhouse.io/gone"),
         Company("Similarweb", "Greenhouse", "https://job-boards.greenhouse.io/similarweb"),
     )
-    web.pages[f"{GH_API}/similarweb/jobs"] = (200, gh_jobs("Similarweb", ("Student Analyst", "Tel Aviv")))
+    web.pages[f"{GH_API}/similarweb/jobs"] = (200, gh_jobs("Similarweb", ("Student Data Analyst", "Tel Aviv")))
 
     text = execute_tool("scan_companies", {}).content
 
-    assert "Student Analyst" in text
+    assert "Student Data Analyst" in text
     assert "Could not read: Gone" in text
 
 
@@ -203,6 +264,10 @@ def test_scan_with_no_companies(lists):
 @pytest.mark.parametrize("bad", ["junior", [], [""], ["x"] * 21])
 def test_scan_rejects_bad_title_words(lists, bad):
     assert execute_tool("scan_companies", {"title_words": bad}).is_error
+
+
+def test_scan_rejects_an_unknown_level(lists):
+    assert execute_tool("scan_companies", {"level": "expert"}).is_error
 
 
 def test_the_default_list_in_the_repository_is_valid():

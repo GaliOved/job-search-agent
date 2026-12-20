@@ -203,13 +203,15 @@ def _check_text(value: object, label: str, max_length: int = 300) -> str:
     return value.strip()
 
 
-def scan_companies(title_words: list[str] | None = None) -> str:
+def scan_companies(level: str = "any", title_words: list[str] | None = None) -> str:
     """Scan the job boards of the companies on both lists."""
+    if level not in companies.LEVELS:
+        raise ToolError(f"level must be one of: {', '.join(companies.LEVELS)}.")
     if title_words is not None:
         if not isinstance(title_words, list) or not 1 <= len(title_words) <= 20:
             raise ToolError("title_words must be a list of 1 to 20 words.")
         title_words = [_check_text(word, "Each title word", 40) for word in title_words]
-    return _company_tool(lambda: companies.scan(title_words).to_text())
+    return _company_tool(lambda: companies.scan(level, title_words).to_text())
 
 
 def find_company(name: str, url: str | None = None) -> str:
@@ -336,19 +338,27 @@ CLIENT_TOOLS: list[ToolParam] = [
         "name": "scan_companies",
         "description": (
             "Read the job boards of the companies on the company lists (the default list and "
-            "the user's list) and return their open positions in the wanted country whose title "
-            "fits. By default it looks for junior, student and intern positions. Every position "
+            "the user's list) and return their open technical positions (anything related to "
+            "code: software, data, cyber, QA, DevOps...) in the wanted country. Every position "
             "it returns is open. Reading the boards needs no web search."
         ),
         "input_schema": {
             "type": "object",
             "properties": {
+                "level": {
+                    "type": "string",
+                    "enum": list(companies.LEVELS),
+                    "description": (
+                        "Experience level. entry: junior, student, intern. senior: senior, "
+                        "lead, manager and up. mid: neither. Default: any."
+                    ),
+                },
                 "title_words": {
                     "type": "array",
                     "items": {"type": "string"},
                     "description": (
-                        "Optional: other words to look for in titles, only if the user asks "
-                        "for a different kind of position. Leave out for the default."
+                        "Optional: keep only positions with one of these words in the title, "
+                        "e.g. [\"python\", \"backend\"], to match what the user asked for."
                     ),
                 },
             },

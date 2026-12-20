@@ -149,12 +149,42 @@ USER_COMPANIES_PATH = PROJECT_ROOT / "private" / "companies.json"
 
 # --- Company scan (companies.py) -------------------------------------------
 
-# A position fits the scan if one of these words is in its title or its
-# experience level (whole words, any case). Claude can pass other words.
-SCAN_TITLE_WORDS = (
+# The scan keeps technical hi-tech positions: anything related to code
+# (software, data, cyber, QA, DevOps...), at any level. A title counts if it
+# has one of TECH_ROLE_WORDS and none of NON_TECH_WORDS (whole words, any
+# case). It is a coarse first filter: Claude then picks by the user's request.
+TECH_ROLE_WORDS = (
+    "engineer", "engineering", "developer", "development", "software", "programmer",
+    "backend", "back-end", "frontend", "front-end", "full stack", "fullstack", "full-stack",
+    "devops", "devsecops", "sre", "site reliability", "cloud", "infrastructure", "platform",
+    "data", "database", "dba", "sql", "bi", "analytics", "machine learning", "ml", "ai",
+    "algorithm", "algorithms", "research", "researcher", "scientist",
+    "security", "cyber", "cybersecurity", "soc", "penetration", "pentest", "threat",
+    "malware", "vulnerability", "qa", "automation", "test", "tester", "testing",
+    "verification", "validation", "embedded", "firmware", "architect", "it", "system",
+    "systems", "network", "mobile", "ios", "android", "web", "python", "java", "c++", "c#",
+    "מפתח", "מפתחת", "פיתוח", "מהנדס", "מהנדסת", "תוכנה", "סייבר", "אבטחת מידע", "נתונים",
+    "דאטה", "אוטומציה", "בדיקות", "אלגוריתמים", "חוקר", "חוקרת", "מערכות מידע",
+)
+NON_TECH_WORDS = (
+    "sales", "presales", "pre-sales", "account", "accountant", "accounting", "marketing",
+    "market", "finance", "financial", "controller", "payroll", "bookkeeper", "legal",
+    "counsel", "lawyer", "paralegal", "recruiter", "recruiting", "talent", "hr", "people",
+    "office", "admin", "administrative", "receptionist", "customer success", "procurement",
+    "buyer", "product manager", "project manager", "program manager", "designer",
+    "hardware", "mechanical", "electrical", "electronics", "technician",
+    "מכירות", "שיווק", "כספים", "חשבונאות", "משאבי אנוש", "גיוס", "משפטי",
+)
+
+# Experience levels, found in the title or in the board's experience level.
+ENTRY_LEVEL_WORDS = (
     "junior", "jr", "student", "students", "intern", "interns", "internship",
     "entry", "graduate", "graduates", "new grad",
     "ג'וניור", "סטודנט", "סטודנטית", "סטודנטים", "מתמחה",
+)
+SENIOR_LEVEL_WORDS = (
+    "senior", "sr", "lead", "leader", "principal", "staff", "head", "manager", "director",
+    "architect", "expert", "vp", "chief", "בכיר", "בכירה", "ראש צוות", "מנהל", "מנהלת",
 )
 SCAN_MAX_WORKERS = 4  # job boards read at the same time
 SCAN_MAX_LISTED = 40  # positions listed in one scan result

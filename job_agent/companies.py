@@ -15,9 +15,10 @@ board from its name, which is free. If that fails, Claude searches the web for
 the company's board and calls find_board() again with the link. The user
 confirms what was found before add() saves it.
 
-scan() reads every board on both lists and keeps the positions that fit: in
-the wanted country, with a word like "junior" or "student" in the title.
-Reading the boards costs no API tokens; only the short list goes to Claude.
+scan() reads every board on both lists and keeps the positions that fit:
+technical (related to code), in the wanted country, and optionally at one
+experience level or with certain words in the title. Reading the boards costs
+no API tokens; only the list of matches goes to Claude.
 """
 
 import json
@@ -111,24 +112,52 @@ def find_board(name: str, url: str | None = None) -> CompanyPositions | None:
     return None
 
 
-def title_fits(position: PositionSummary, words: tuple[str, ...] | list[str]) -> bool:
-    """Does one of the words appear (as a whole word) in the title or experience level?"""
-    if not words:
-        return True
-    pattern = r"\b(?:" + "|".join(re.escape(word) for word in words) + r")\b"
-    return re.search(pattern, f"{position.title} {position.experience_level}", re.IGNORECASE) is not None
+# --- Which positions fit --------------------------------------------------------
+
+LEVELS = ("any", "entry", "mid", "senior")
+
+
+def has_word(text: str, words: tuple[str, ...] | list[str]) -> bool:
+    """Does one of the words appear in the text as a whole word (any case)?"""
+    # Not \b: it fails next to "+" or "#", so "C++" and "C#" would never match.
+    pattern = r"(?<!\w)(?:" + "|".join(re.escape(word) for word in words) + r")(?!\w)"
+    return re.search(pattern, text, re.IGNORECASE) is not None
+
+
+def is_technical(position: PositionSummary) -> bool:
+    """A hi-tech position related to code (software, data, cyber, QA...)."""
+    return has_word(position.title, config.TECH_ROLE_WORDS) and not has_word(
+        position.title, config.NON_TECH_WORDS
+    )
+
+
+def level_fits(position: PositionSummary, level: str) -> bool:
+    """entry: junior, student, intern. senior: senior, lead, manager and up. mid: neither."""
+    text = f"{position.title} {position.experience_level}"
+    entry = has_word(text, config.ENTRY_LEVEL_WORDS)
+    senior = has_word(text, config.SENIOR_LEVEL_WORDS)
+    return {"any": True, "entry": entry, "senior": senior, "mid": not entry and not senior}[level]
+
+
+def fits(position: PositionSummary, level: str = "any", title_words: list[str] | None = None) -> bool:
+    return (
+        is_technical(position)
+        and level_fits(position, level)
+        and (not title_words or has_word(position.title, title_words))
+    )
 
 
 def describe_board(board: CompanyPositions) -> str:
     """What was found, for the user to confirm before the company is added."""
     wanted = board.wanted()
-    fitting = [position for position in wanted if title_fits(position, config.SCAN_TITLE_WORDS)]
+    technical = [position for position in wanted if is_technical(position)]
+    entry = [position for position in technical if level_fits(position, "entry")]
     where = f" in {config.JOB_COUNTRY}" if config.JOB_COUNTRY else ""
     lines = [
         f"Found: {board.company} ({board.source})",
         f"Job board: {board.url}",
         f"Open positions{where}: {len(wanted)} (of {len(board.positions)} in all)",
-        f"Junior, student or intern positions among them: {len(fitting)}",
+        f"Technical positions among them: {len(technical)}, of them entry level: {len(entry)}",
     ]
     if wanted:
         lines.append("Examples: " + "; ".join(position.title for position in wanted[:3]))
@@ -193,7 +222,8 @@ def describe_lists() -> str:
 
 @dataclass
 class ScanResult:
-    words: tuple[str, ...] | list[str]
+    level: str = "any"
+    title_words: list[str] | None = None
     companies: int = 0
     matches: list[tuple[str, PositionSummary]] = field(default_factory=list)  # (company, position)
     failed: list[tuple[str, str]] = field(default_factory=list)  # (company, why)
@@ -202,17 +232,20 @@ class ScanResult:
         if self.companies == 0:
             return "There are no companies on the lists yet. The user can add companies by name."
         where = f" in {config.JOB_COUNTRY}" if config.JOB_COUNTRY else ""
-        words = ", ".join(self.words) if self.words else "(any title)"
+        words = f", title words: {', '.join(self.title_words)}" if self.title_words else ""
         matches = sorted(self.matches, key=lambda match: match[1].updated, reverse=True)
         limit = config.SCAN_MAX_LISTED
         lines = [
-            f"Scanned the job boards of {self.companies} companies for open positions{where} "
-            f"with one of these words in the title: {words}.",
-            f"Found {len(matches)} (all of them are open):",
+            f"Scanned the job boards of {self.companies} companies for open technical "
+            f"positions{where} (level: {self.level}{words}).",
+            f"Found {len(matches)} (all of them are open), newest first:",
             *[f"{company} | {position.line()}" for company, position in matches[:limit]],
         ]
         if len(matches) > limit:
-            lines.append(f"... and {len(matches) - limit} more")
+            lines.append(
+                f"... and {len(matches) - limit} more. To see others, scan again with a "
+                "level or title_words that match the user's request."
+            )
         if self.failed:
             lines.append("Could not read: " + "; ".join(f"{name} ({why})" for name, why in self.failed))
         return "\n".join(lines)
@@ -225,11 +258,12 @@ def _read_board(company: Company) -> CompanyPositions:
     return result
 
 
-def scan(words: tuple[str, ...] | list[str] | None = None) -> ScanResult:
+def scan(level: str = "any", title_words: list[str] | None = None) -> ScanResult:
     """Read every company's board (a few at a time) and keep the positions that fit."""
-    words = config.SCAN_TITLE_WORDS if words is None else words
+    if level not in LEVELS:
+        raise CompanyListError(f"level must be one of: {', '.join(LEVELS)}.")
     companies = all_companies()
-    result = ScanResult(words=words, companies=len(companies))
+    result = ScanResult(level=level, title_words=title_words, companies=len(companies))
     with ThreadPoolExecutor(max_workers=config.SCAN_MAX_WORKERS) as pool:
         futures = [(company, pool.submit(_read_board, company)) for company in companies]
         for company, future in futures:
@@ -240,7 +274,9 @@ def scan(words: tuple[str, ...] | list[str] | None = None) -> ScanResult:
                 result.failed.append((company.name, str(error)))
                 continue
             result.matches += [
-                (company.name, position) for position in board.wanted() if title_fits(position, words)
+                (company.name, position)
+                for position in board.wanted()
+                if fits(position, level, title_words)
             ]
     logger.info("Scan: %d companies, %d matches", result.companies, len(result.matches))
     return result
