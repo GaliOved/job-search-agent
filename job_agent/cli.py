@@ -1,54 +1,26 @@
-"""Basic CLI chat with Claude (stage 2: plain chat, no tools yet).
+"""CLI chat with the job-search agent.
 
 Run from the project root:
     python -m job_agent.cli
 
 The Claude API is stateless: it does not remember earlier requests.
-So this program keeps the whole conversation in a list (`messages`)
-and sends all of it with every new question.
+So this program keeps the whole conversation in a list (`messages`) and sends
+all of it with every request. The agent loop (agent.py) adds Claude's tool
+calls and their results to the same list.
 """
 
 import anthropic
-from anthropic.types import Message, MessageParam
+from anthropic.types import MessageParam
 
 from job_agent import config
-
-SYSTEM_PROMPT = """\
-You are a helpful job-search assistant for a computer science student in Israel.
-Answer in the same language the user writes in (Hebrew or English).
-Be concise and practical.
-You cannot search the web or read files yet. Never invent job postings,
-companies, links, or facts about the user. If you don't know, say so."""
+from job_agent.agent import AgentResult, run_agent
+from job_agent.logs import setup_logging
+from job_agent.tools import display_path
 
 HELP_TEXT = (
     "Commands: /reset - start a new conversation, /stats - show usage so far, "
     "/help - show this, /exit - quit"
 )
-
-
-def ask_claude(client: anthropic.Anthropic, messages: list[MessageParam]) -> Message:
-    """Send the whole conversation to Claude and return its response."""
-    return client.messages.create(
-        model=config.MODEL,
-        max_tokens=config.MAX_TOKENS,
-        system=SYSTEM_PROMPT,
-        messages=messages,
-        output_config={"effort": config.EFFORT},
-    )
-
-
-def get_text(response: Message) -> str:
-    """Join the text blocks of a response (skipping thinking blocks)."""
-    return "\n".join(block.text for block in response.content if block.type == "text")
-
-
-def estimate_cost(model: str, input_tokens: int, output_tokens: int) -> float | None:
-    """Estimate the cost in USD, or return None if the model's price is unknown."""
-    prices = config.PRICES_PER_MILLION_TOKENS.get(model)
-    if prices is None:
-        return None
-    input_price, output_price = prices
-    return (input_tokens * input_price + output_tokens * output_price) / 1_000_000
 
 
 def describe_api_error(error: anthropic.APIError) -> str:
@@ -75,6 +47,14 @@ def describe_api_error(error: anthropic.APIError) -> str:
     return f"Unexpected API error: {error}"
 
 
+def print_result(result: AgentResult) -> None:
+    """Print Claude's answer and any note from the app."""
+    if result.text or not result.notice:
+        print(f"\nClaude: {result.text or '(no text in the answer)'}")
+    if result.notice:
+        print(f"[note] {result.notice}")
+
+
 def run_chat() -> None:
     """Run the chat loop until the user types /exit."""
     try:
@@ -86,12 +66,14 @@ def run_chat() -> None:
     # The SDK already retries temporary failures (rate limits, server errors)
     # a couple of times before it raises an exception.
     client = anthropic.Anthropic(api_key=api_key)
+    setup_logging()
     messages: list[MessageParam] = []
     # Money spent since the program started. /reset clears the conversation,
     # not the spending, so this keeps counting across conversations.
     session_cost = 0.0
 
-    print(f"Job search chat - model: {config.MODEL}")
+    print(f"Job search agent - model: {config.MODEL} | CV: {display_path(config.CV_PATH)}")
+    print(f"Each agent step is shown below and logged to {display_path(config.LOG_PATH)}")
     print(HELP_TEXT)
 
     while True:
@@ -115,36 +97,25 @@ def run_chat() -> None:
             )
             continue
 
-        messages.append({"role": "user", "content": user_input})
-
         try:
-            response = ask_claude(client, messages)
+            result = run_agent(client, messages, user_input)
         except anthropic.APIError as error:
-            # The question never got an answer, so remove it from the history.
-            messages.pop()
+            # run_agent already removed this request from the history.
             print(f"[error] {describe_api_error(error)}")
             continue
 
-        # Keep the full content, not only the text: the model's thinking blocks
-        # must be sent back unchanged, and in stage 3 the tool calls live here too.
-        messages.append({"role": "assistant", "content": response.content})
+        print_result(result)
 
-        print(f"\nClaude: {get_text(response) or '(no text in the answer)'}")
-
-        if response.stop_reason == "max_tokens":
-            print("[note] The answer was cut off at MAX_TOKENS.")
-        elif response.stop_reason == "refusal":
-            print("[note] Claude declined to answer this request.")
-
-        usage = response.usage
-        cost = estimate_cost(config.MODEL, usage.input_tokens, usage.output_tokens)
-        if cost is None:
+        if result.cost_usd is None:
             cost_text = "cost unknown for this model"
         else:
-            session_cost += cost
+            session_cost += result.cost_usd
             # 6 decimals: one cheap-model answer can cost less than $0.0001.
-            cost_text = f"~${cost:.6f} (session total ~${session_cost:.6f})"
-        print(f"[tokens: {usage.input_tokens} in / {usage.output_tokens} out | {cost_text}]")
+            cost_text = f"~${result.cost_usd:.6f} (session total ~${session_cost:.6f})"
+        print(
+            f"[{result.api_calls} API calls, {result.tool_calls} tool calls | "
+            f"tokens: {result.input_tokens} in / {result.output_tokens} out | {cost_text}]"
+        )
 
 
 def main() -> None:
