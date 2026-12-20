@@ -48,11 +48,26 @@ def describe_api_error(error: anthropic.APIError) -> str:
 
 
 def print_result(result: AgentResult) -> None:
-    """Print Claude's answer and any note from the app."""
+    """Print Claude's answer, its sources and any note from the app."""
     if result.text or not result.notice:
         print(f"\nClaude: {result.text or '(no text in the answer)'}")
+    if result.sources:
+        print("\nSources:")
+        for number, (title, url) in enumerate(result.sources, start=1):
+            print(f"  {number}. {title} - {url}")
     if result.notice:
         print(f"[note] {result.notice}")
+
+
+def usage_line(result: AgentResult, cost_text: str) -> str:
+    """One line with what this request used."""
+    parts = [f"{result.api_calls} API calls", f"{result.tool_calls} tool calls"]
+    if result.web_searches:
+        parts.append(f"{result.web_searches} web searches")
+    if result.web_fetches:
+        parts.append(f"{result.web_fetches} pages fetched")
+    tokens = f"tokens: {result.input_tokens} in / {result.output_tokens} out"
+    return f"[{', '.join(parts)} | {tokens} | {cost_text}]"
 
 
 def run_chat() -> None:
@@ -112,10 +127,7 @@ def run_chat() -> None:
             session_cost += result.cost_usd
             # 6 decimals: one cheap-model answer can cost less than $0.0001.
             cost_text = f"~${result.cost_usd:.6f} (session total ~${session_cost:.6f})"
-        print(
-            f"[{result.api_calls} API calls, {result.tool_calls} tool calls | "
-            f"tokens: {result.input_tokens} in / {result.output_tokens} out | {cost_text}]"
-        )
+        print(usage_line(result, cost_text))
 
 
 def main() -> None:
