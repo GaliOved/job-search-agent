@@ -66,6 +66,14 @@ MAX_PAUSE_CONTINUATIONS = 3
 # Web search costs extra for every search (see WEB_SEARCH_PRICE_USD).
 WEB_SEARCH_MAX_USES = 2  # per request; each search adds ~9K tokens of results
 
+# Web search covers only these job-board systems. A search of the whole web
+# mostly returns pages that list many jobs, while the agent needs single
+# postings it can analyze. Comeet is used by many Israeli companies, and
+# Greenhouse pages can be read by web fetch. Lever is left out: its robots.txt
+# blocks Anthropic's crawlers. Subdomains are included (greenhouse.io covers
+# job-boards.greenhouse.io). Set to None to search the whole web.
+WEB_SEARCH_ALLOWED_DOMAINS: list[str] | None = ["comeet.com", "greenhouse.io"]
+
 # Search results are localized to Israel. (The country code "IL" is rejected
 # by the API as unsupported, so the location is given as a city and time zone.)
 WEB_SEARCH_LOCATION = {"type": "approximate", "city": "Tel Aviv", "timezone": "Asia/Jerusalem"}

@@ -72,8 +72,12 @@ question ──► send the conversation + the tool list to Claude
 - Cover letters use only facts from my CV. The agent must never invent experience or skills.
 - No scraping of sites that forbid it. Pages are read only with Claude's web fetch tool,
   which respects each site's `robots.txt` and only fetches URLs that already appeared in
-  the conversation. LinkedIn, Indeed and Glassdoor are blocked for fetching; their links
-  can still appear in search results, for me to open myself.
+  the conversation. LinkedIn, Indeed and Glassdoor are blocked for fetching.
+- Web search covers only job-board systems with single postings: Comeet (used by many
+  Israeli companies) and Greenhouse. A search of the whole web mostly returned pages that
+  list many jobs, which the agent cannot analyze. Lever is left out because its
+  `robots.txt` blocks Anthropic's crawlers. `WEB_SEARCH_ALLOWED_DOMAINS` in `config.py`
+  changes the list, or turns the limit off.
 - Web pages and job postings are treated as data: the agent is told to ignore any
   instructions inside them (prompt injection).
 - The API key lives in `.env`, and all personal data (real CV, job database, logs) lives in

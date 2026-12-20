@@ -143,6 +143,14 @@ def test_server_tools_are_declared_safely():
     assert "linkedin.com" in by_name["web_fetch"]["blocked_domains"]
     assert all(tool["allowed_callers"] == ["direct"] for tool in tools.SERVER_TOOLS)
     assert all(tool["max_uses"] >= 1 for tool in tools.SERVER_TOOLS)
+    # Search is limited to job boards; Lever is out because its robots.txt blocks Anthropic.
+    assert by_name["web_search"]["allowed_domains"] == config.WEB_SEARCH_ALLOWED_DOMAINS
+    assert "lever.co" not in config.WEB_SEARCH_ALLOWED_DOMAINS
+
+
+def test_whole_web_search_has_no_domain_limit(monkeypatch):
+    monkeypatch.setattr(config, "WEB_SEARCH_ALLOWED_DOMAINS", None)
+    assert "allowed_domains" not in tools._web_search_tool()
 
 
 def test_claude_cannot_set_the_context():

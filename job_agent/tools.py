@@ -18,7 +18,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import anthropic
-from anthropic.types import ToolParam, ToolUnionParam, Usage
+from anthropic.types import ToolParam, ToolUnionParam, Usage, WebSearchTool20260318Param
 from pydantic import ValidationError
 from pypdf import PdfReader
 from pypdf.errors import PdfReadError
@@ -216,14 +216,21 @@ CLIENT_TOOLS: list[ToolParam] = [
 # Server tools: Anthropic runs them. "allowed_callers": ["direct"] turns off
 # "dynamic filtering" (where Claude runs code to filter results first): the
 # responses stay simpler, and with a cheap model the extra tokens cost little.
-SERVER_TOOLS: list[ToolUnionParam] = [
-    {
+def _web_search_tool() -> WebSearchTool20260318Param:
+    tool: WebSearchTool20260318Param = {
         "type": "web_search_20260318",
         "name": "web_search",
         "max_uses": config.WEB_SEARCH_MAX_USES,
         "user_location": config.WEB_SEARCH_LOCATION,
         "allowed_callers": ["direct"],
-    },
+    }
+    if config.WEB_SEARCH_ALLOWED_DOMAINS:
+        tool["allowed_domains"] = config.WEB_SEARCH_ALLOWED_DOMAINS
+    return tool
+
+
+SERVER_TOOLS: list[ToolUnionParam] = [
+    _web_search_tool(),
     {
         "type": "web_fetch_20260318",
         "name": "web_fetch",

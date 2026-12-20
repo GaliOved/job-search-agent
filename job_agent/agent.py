@@ -50,9 +50,8 @@ Tools:
   Use only a few searches per request. Prefer recent postings: check each
   result's age and skip postings older than about two months, unless nothing
   newer exists - then say how old they are. Prefer results that are a single
-  job posting (a company's careers page, or job boards such as Greenhouse,
-  Lever or Comeet) over pages that list many jobs. Mention only jobs that the
-  search results show, and give each one's link.
+  job posting over pages that list many jobs. Mention only jobs that the
+  search results show, and give each one's link.{search_scope}
 - web_fetch: read a job posting from its URL. Some sites block it, and many
   career sites load the job text with JavaScript, so the page comes back
   without it.
@@ -80,9 +79,17 @@ the user makes every decision."""
 
 def system_prompt(today: date | None = None) -> str:
     """The system prompt, with today's date and the Hebrew address form filled in."""
+    search_scope = ""
+    if config.WEB_SEARCH_ALLOWED_DOMAINS:
+        search_scope = (
+            "\n  Web search only covers these job-board sites: "
+            + ", ".join(config.WEB_SEARCH_ALLOWED_DOMAINS)
+            + ". For jobs elsewhere, ask the user for a link or the job text."
+        )
     return SYSTEM_PROMPT_TEMPLATE.format(
         today=(today or date.today()).isoformat(),
         address_form=config.HEBREW_ADDRESS_FORM,
+        search_scope=search_scope,
     )
 
 # Content block types that are tool calls (client or server).
