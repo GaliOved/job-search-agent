@@ -433,6 +433,13 @@ def test_system_prompt_says_not_to_narrow_by_languages_or_tools():
     assert "Never narrow by languages or" in system_prompt()
 
 
+def test_system_prompt_rules_found_in_real_runs():
+    prompt = system_prompt()
+    assert "never leave out or\n  warn about a position for its age" in prompt
+    assert 'marked "not checked"' in prompt
+    assert "scan that level with no title_words, and do not read the CV" in prompt
+
+
 def test_system_prompt_tells_the_agent_where_search_looks(monkeypatch):
     monkeypatch.setattr(config, "WEB_SEARCH_ALLOWED_DOMAINS", ["comeet.com", "greenhouse.io"])
     assert "only covers these job-board sites: comeet.com, greenhouse.io" in system_prompt()

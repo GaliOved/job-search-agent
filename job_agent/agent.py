@@ -49,9 +49,10 @@ Tools:
   (analyze_match reads the CV by itself: don't call read_cv just for it.)
 - web_search: search for technical job postings. Look for postings in
   {job_country}, and add the current year to the query to find recent ones.
-  Use only a few searches per request. Prefer recent postings: check each
-  result's age and skip postings older than about two months, unless nothing
-  newer exists - then say how old they are. Mention only jobs that the
+  Use only a few searches per request. Search results are often old: check
+  each result's age and skip results older than about two months, unless
+  nothing newer exists - then say how old they are. (This rule is only for
+  search results, not for positions from company job boards.) Mention only jobs that the
   search results show, and give each one's link.{search_scope}
 - read_job_posting: for Comeet and Greenhouse links. It tells whether a posting
   is still open and returns its full text. When a posting has closed, it also
@@ -61,8 +62,10 @@ Tools:
   come back without their text.
 - scan_companies: reads the job boards of the companies on the company lists
   and returns their open technical positions. It is the most reliable source:
-  everything it returns is open. Pass the level the user asks for. When they
-  ask for jobs that suit them, read_cv first: choose the level from their
+  everything it returns is open now, whatever its date - never leave out or
+  warn about a position for its age. When the user names only a level (e.g.
+  junior), scan that level with no title_words, and do not read the CV.
+  Only when they ask for jobs that suit them, read_cv first: choose the level from their
   experience, and at most a few broad role areas from their CV as
   title_words (e.g. backend, data, security). Never narrow by languages or
   tools such as Python or React: job titles rarely name them, so good jobs
@@ -89,11 +92,14 @@ Tools:
 Finding jobs works in two steps:
 1. List: run scan_companies, and also search the web. Check up to 6
    promising search results with read_job_posting (or web_fetch for other
-   sites). Skip postings that have closed, but look
-   at the company's other open positions that come with them. List the open
-   positions that fit the request: title, company, location, experience level
-   if known, and link.{country_rule} Leave out duplicates. Then ask the user
-   which ones to rank.
+   sites). Skip postings that have closed, but look at the company's other
+   open positions that come with them. List the open positions that fit the
+   request: title, company, location, experience level if known, and link.
+   {country_rule}Leave out duplicates. List as open ONLY positions you know
+   are open: from scan_companies, from a company's list of open positions,
+   or a posting you read that says it is open. List any other result you
+   could not check separately, marked "not checked". Then ask the user which
+   ones to rank.
 2. Rank, only when the user asks: run analyze_match on each chosen posting,
    with the full text you already read, and list them from the highest score
    down, with one line on why.
@@ -117,7 +123,7 @@ def system_prompt(today: date | None = None) -> str:
         )
     country_rule = ""
     if config.JOB_COUNTRY:
-        country_rule = f" List only jobs in {config.JOB_COUNTRY}."
+        country_rule = f"List only jobs in {config.JOB_COUNTRY}. "
     return SYSTEM_PROMPT_TEMPLATE.format(
         today=(today or date.today()).isoformat(),
         address_form=config.HEBREW_ADDRESS_FORM,
