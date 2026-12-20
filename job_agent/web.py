@@ -50,11 +50,13 @@ LEVEL_LABELS = {
 }
 
 # Streamlit gives a container with key "rtl-3" the CSS class "st-key-rtl-3".
-# Hebrew messages get such a container, so they read right to left.
+# Hebrew messages get such a container, so they read right to left. Inside it,
+# each paragraph finds its own direction (plaintext), so an English line in a
+# Hebrew answer keeps its word order, and every line stays aligned right.
 CSS = """
 <style>
 [class*="st-key-rtl-"] { direction: rtl; text-align: right; }
-[class*="st-key-rtl-"] p, [class*="st-key-rtl-"] li { unicode-bidi: plaintext; text-align: start; }
+[class*="st-key-rtl-"] p, [class*="st-key-rtl-"] li { unicode-bidi: plaintext; text-align: right; }
 [class*="st-key-rtl-"] pre, [class*="st-key-rtl-"] code { direction: ltr; unicode-bidi: isolate; }
 </style>
 """
