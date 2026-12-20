@@ -132,10 +132,16 @@ def is_technical(position: PositionSummary) -> bool:
 
 
 def level_fits(position: PositionSummary, level: str) -> bool:
-    """entry: junior, student, intern. senior: senior, lead, manager and up. mid: neither."""
-    text = f"{position.title} {position.experience_level}"
-    entry = has_word(text, config.ENTRY_LEVEL_WORDS)
-    senior = has_word(text, config.SENIOR_LEVEL_WORDS)
+    """entry: junior, student, intern. senior: senior, lead, manager and up. mid: neither.
+
+    The title decides when it names a level; otherwise the board's experience
+    level does. (One board marked a "Senior ... Engineer" as "Junior-Mid".)
+    """
+    entry = has_word(position.title, config.ENTRY_LEVEL_WORDS)
+    senior = has_word(position.title, config.SENIOR_LEVEL_WORDS)
+    if not entry and not senior:
+        entry = has_word(position.experience_level, config.ENTRY_LEVEL_WORDS)
+        senior = has_word(position.experience_level, config.SENIOR_LEVEL_WORDS)
     return {"any": True, "entry": entry, "senior": senior, "mid": not entry and not senior}[level]
 
 

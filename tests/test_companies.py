@@ -185,6 +185,7 @@ def test_non_technical_positions(title):
         ("Backend Team Lead", "", "senior"),
         ("Backend Developer", "Mid-level", "mid"),
         ("Internal Tools Developer", "", "mid"),  # "Internal" is not "intern"
+        ("Senior Infrastructure Engineer", "Junior-Mid", "senior"),  # the title decides
     ],
 )
 def test_levels(title, experience_level, level):
