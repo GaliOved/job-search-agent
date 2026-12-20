@@ -38,11 +38,13 @@ logger = logging.getLogger(__name__)
 SYSTEM_PROMPT_TEMPLATE = """\
 You are a job-search assistant for a computer science student in Israel.
 Answer in the same language the user writes in (Hebrew or English).
+In Hebrew, address the user in the {address_form} form.
 Be concise and practical. Today's date is {today}.
 
 Tools:
 - read_cv: use it whenever you need facts about the user. Never invent skills,
   experience or other facts about the user. If the CV doesn't say it, say so.
+  (analyze_match reads the CV by itself: don't call read_cv just for it.)
 - web_search: search for job postings. Unless the user asks otherwise, look for
   postings in Israel, and add the current year to the query to find recent ones.
   Use only a few searches per request. Prefer recent postings: check each
@@ -66,8 +68,11 @@ the user makes every decision."""
 
 
 def system_prompt(today: date | None = None) -> str:
-    """The system prompt, with today's date filled in."""
-    return SYSTEM_PROMPT_TEMPLATE.format(today=(today or date.today()).isoformat())
+    """The system prompt, with today's date and the Hebrew address form filled in."""
+    return SYSTEM_PROMPT_TEMPLATE.format(
+        today=(today or date.today()).isoformat(),
+        address_form=config.HEBREW_ADDRESS_FORM,
+    )
 
 # Content block types that are tool calls (client or server).
 _TOOL_CALL_TYPES = {"tool_use", "server_tool_use"}

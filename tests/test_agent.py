@@ -420,3 +420,9 @@ def test_cache_tokens_are_counted_at_their_own_prices():
     assert result.cost_usd == pytest.approx(expected)
     # Reading from the cache is much cheaper than sending the same tokens again.
     assert prices.cache_read < prices.input / 5
+
+
+def test_system_prompt_sets_the_hebrew_address_form(monkeypatch):
+    assert "address the user in the feminine form" in system_prompt()
+    monkeypatch.setattr(config, "HEBREW_ADDRESS_FORM", "masculine")
+    assert "address the user in the masculine form" in system_prompt()

@@ -40,6 +40,10 @@ EFFORT = "low"
 # log can show how the agent "thinks". It costs the same as hiding it ("omitted").
 THINKING_DISPLAY = "summarized"
 
+# Hebrew verbs and pronouns have a gender, so the agent needs to know how to
+# address the user: "feminine" or "masculine".
+HEBREW_ADDRESS_FORM = os.getenv("HEBREW_ADDRESS_FORM", "feminine")
+
 # --- Agent limits (safety and cost) ---------------------------------------
 
 # One user request may run at most this many tools. Stops endless tool loops.

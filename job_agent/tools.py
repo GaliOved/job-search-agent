@@ -184,7 +184,8 @@ CLIENT_TOOLS: list[ToolParam] = [
         "name": "analyze_match",
         "description": (
             "Score how well one job fits the user's CV (1-10), with matching skills, "
-            "missing skills and what to emphasize. The tool reads the CV itself. "
+            "missing skills and what to emphasize. The tool reads the CV by itself, "
+            "so there is no need to call read_cv before it. "
             "Use it when the user wants to know whether a job fits them. Pass the "
             "FULL job description, exactly as fetched or pasted - do not summarize it."
         ),
