@@ -7,3 +7,4 @@ streamlit==1.68.0       # the web app
 
 # Development
 pytest==9.2.0
+pytest-cov==7.1.0       # how much of the code the tests run

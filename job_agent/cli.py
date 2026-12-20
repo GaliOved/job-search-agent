@@ -29,12 +29,15 @@ HELP_TEXT = (
 )
 
 
-def read_paste(read_line: Callable[[], str] = input) -> str:
+def read_paste(read_line: Callable[[], str] | None = None) -> str:
     """Read a pasted text with several lines, up to a line that says /end.
 
     input() reads only one line, so without this, a pasted job description
     would arrive as many separate requests - one per line.
+    read_line defaults to input(), looked up at call time (not when Python
+    reads this file), so the tests can replace it.
     """
+    read_line = read_line or input
     print(f"Paste the text. Your question can be the first line. Then type {PASTE_END} on its own line.")
     lines = []
     while (line := read_line()).strip() != PASTE_END:

@@ -1,5 +1,6 @@
 """Shared test fixtures."""
 
+import logging
 from types import SimpleNamespace
 
 import pytest
@@ -13,6 +14,21 @@ def private_db(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "DB_PATH", tmp_path / "private" / "test.db")
     monkeypatch.setattr(config, "OLD_USER_COMPANIES_PATH", tmp_path / "private" / "companies.json")
     monkeypatch.setattr(config, "LOG_PATH", tmp_path / "private" / "agent.log")
+
+
+@pytest.fixture(autouse=True)
+def clean_logging():
+    """The app's setup_logging adds handlers to the "job_agent" logger. Remove them after each test,
+    so one test's log file is never written by the next one."""
+    logger = logging.getLogger("job_agent")
+    handlers, level, propagate = list(logger.handlers), logger.level, logger.propagate
+    yield
+    for handler in logger.handlers:
+        if handler not in handlers:
+            handler.close()
+    logger.handlers[:] = handlers
+    logger.setLevel(level)
+    logger.propagate = propagate
 
 
 @pytest.fixture

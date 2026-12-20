@@ -269,3 +269,58 @@ def test_remove_a_company(web):
     app.button(key="remove_company").click().run()
 
     assert companies.user_companies() == []
+
+
+# --- Errors and less common answers ------------------------------------------------------------
+
+
+def test_an_answer_with_sources_a_notice_and_an_unknown_cost(monkeypatch):
+    def agent(client, messages, user_input):
+        return AgentResult(
+            text="",
+            notice="Stopped: the limit of 10 tool calls was reached.",
+            sources=[("Careers", "https://example.com/jobs")],
+            cost_usd=None,
+        )
+
+    monkeypatch.setattr(web, "run_agent", agent)
+    app = open_app()
+    app.chat_input[0].set_value("Find jobs").run()
+
+    assert "1. [Careers](https://example.com/jobs)" in app.chat_message[1].markdown[0].value
+    assert "limit of 10 tool calls" in app.warning[0].value
+    assert any("cost unknown for this model" in caption.value for caption in app.caption)
+
+
+def test_a_saved_job_shows_its_notes_and_posting_text():
+    database.save_job("Backend Developer", "Some Startup", notes="Referred by Dana",
+                      description="We need Python and SQL.")
+    app = open_app("Job tracker")
+    assert any("Referred by Dana" in text.value for text in app.text)
+    assert any("We need Python and SQL." in text.value for text in app.text)
+
+
+@pytest.mark.parametrize("page", ["Job tracker", "Scan", "Companies"])
+def test_a_damaged_database_is_a_clear_error_on_every_page(page, web):
+    config.DB_PATH.parent.mkdir(parents=True, exist_ok=True)
+    config.DB_PATH.write_text("this is not a database")
+    app = open_app(page)
+    if page == "Scan":
+        app.button(key="scan_submit").click().run()
+
+    assert not app.exception
+    assert "could not be opened" in app.error[0].value
+
+
+def test_find_needs_a_name_or_a_link(web):
+    app = open_app("Companies")
+    app.button(key="find_submit").click().run()
+    assert "Type a company name or paste a link." in app.error[0].value
+
+
+def test_find_with_a_link_that_is_not_a_job_board(web):
+    app = open_app("Companies")
+    app.text_input(key="company_link").input("https://www.example.com/careers")
+    app.button(key="find_submit").click().run()
+    assert not app.exception
+    assert app.error, "an unknown site should be explained"
