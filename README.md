@@ -56,10 +56,15 @@ question ──► send the conversation + the tool list to Claude
     score** with a fixed formula: a required item counts double, a partial match counts
     half, and `score = 1 + 9 x earned / possible`. The same checks always give the same
     score, and every point can be explained - *done*
-  - **Find jobs that fit:** ask "find me jobs that fit my CV", and the agent searches,
-    fetches up to 3 promising postings, analyzes each one and lists them by score.
-    Postings it cannot fetch (many career sites need JavaScript) are listed with their
-    links, to open or paste with `/paste`.
+  - `read_job_posting` - read a posting from Comeet or Greenhouse: says whether it is
+    still open and returns its full text, or lists a company's open positions. One small
+    adapter per site (`job_boards.py`): Comeet pages load the job with JavaScript, so the
+    adapter reads the job data embedded in the page; Greenhouse has a public Job Board API.
+    Adding a site means adding one adapter - *done*
+  - **Finding jobs works in two steps:** the agent searches, checks each result with
+    `read_job_posting` and lists only the postings that are still open. It ranks them with
+    `analyze_match` only when asked, because each analysis costs tokens. Postings on other
+    sites can be pasted with `/paste`.
   - `save_job` / `list_jobs` / `update_status` - a job tracker in SQLite
   - `draft_cover_letter` - a tailored cover letter based only on facts from my CV
 - **Limits:** a maximum number of steps and a cost limit per request - *done*
@@ -73,6 +78,9 @@ question ──► send the conversation + the tool list to Claude
 - No scraping of sites that forbid it. Pages are read only with Claude's web fetch tool,
   which respects each site's `robots.txt` and only fetches URLs that already appeared in
   the conversation. LinkedIn, Indeed and Glassdoor are blocked for fetching.
+- `read_job_posting` reads only Comeet and Greenhouse hosts (so it cannot send data
+  anywhere else), checks each site's `robots.txt` first, and reads one page at a time,
+  only when the agent asks - like a browser would.
 - Web search covers only job-board systems with single postings: Comeet (used by many
   Israeli companies) and Greenhouse. A search of the whole web mostly returned pages that
   list many jobs, which the agent cannot analyze. Lever is left out because its
