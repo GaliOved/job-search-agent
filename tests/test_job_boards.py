@@ -172,6 +172,19 @@ def test_greenhouse_open_posting_uses_the_public_api(web):
     assert GREENHOUSE_URL not in web.calls  # the page itself is not read, only the API
 
 
+def test_greenhouse_positions_get_their_greenhouse_link(web):
+    # Riskified sets absolute_url to its own careers site, which the reader cannot read.
+    jobs = {"jobs": [{"id": 8653104002, "title": "Junior Data Scientist", "location": {"name": "Tel Aviv"},
+                      "absolute_url": "https://www.example.com/careers/job/?gh_jid=8653104002"}]}
+    web.pages["https://boards-api.greenhouse.io/v1/boards/example/jobs"] = (200, json.dumps(jobs))
+
+    result = read_posting("https://job-boards.greenhouse.io/example")
+
+    url = result.positions[0].url
+    assert url == "https://job-boards.greenhouse.io/example/jobs/8653104002"
+    assert read_posting(url).source == "Greenhouse"  # the reader accepts it (closed here: no API page)
+
+
 def test_greenhouse_closed_posting(web):
     # The API answers 404 for a posting that has closed (the default of the fake),
     # and here the company's board is gone too.

@@ -518,13 +518,18 @@ def _greenhouse_board_or_none(board: str, url: str) -> CompanyPositions | None:
     positions = []
     for job in jobs:
         location = (job.get("location") or {}).get("name") or ""
+        # Some companies set absolute_url to their own careers site, which
+        # read_job_posting cannot read. The Greenhouse link always works.
+        url = job.get("absolute_url") or ""
+        if job.get("id"):
+            url = f"https://job-boards.greenhouse.io/{board}/jobs/{job['id']}"
         positions.append(
             PositionSummary(
                 title=job.get("title") or "",
                 location=location,
                 experience_level="",
                 updated=(job.get("updated_at") or "")[:10],
-                url=job.get("absolute_url") or "",
+                url=url,
                 in_country=in_job_country(location),
             )
         )
