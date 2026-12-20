@@ -4,11 +4,25 @@ FakeClient replays a scripted list of responses and records every request,
 so each test can check exactly what the loop sent and how it reacted.
 """
 
+from types import SimpleNamespace
+
 import pytest
-from anthropic.types import Message, TextBlock, ThinkingBlock, ToolUseBlock, Usage
+from anthropic.types import (
+    CitationsWebSearchResultLocation,
+    Message,
+    ServerToolUsage,
+    ServerToolUseBlock,
+    TextBlock,
+    ThinkingBlock,
+    ToolUseBlock,
+    Usage,
+    WebSearchResultBlock,
+    WebSearchToolResultBlock,
+)
 
 from job_agent import config
-from job_agent.agent import SYSTEM_PROMPT, AgentStop, run_agent
+from job_agent.agent import SYSTEM_PROMPT, AgentStop, estimate_cost, run_agent
+from job_agent.matching import MatchAnalysis
 from job_agent.tools import TOOLS
 
 SAMPLE_CV = config.PROJECT_ROOT / "sample_data" / "sample_cv.pdf"
@@ -27,13 +41,19 @@ class FakeMessages:
             raise response
         return response
 
+    # analyze_match uses parse(); the same scripted list serves both.
+    parse = create
+
 
 class FakeClient:
     def __init__(self, *responses):
         self.messages = FakeMessages(responses)
 
 
-def response(*blocks, stop_reason, input_tokens=100, output_tokens=20):
+def response(*blocks, stop_reason, input_tokens=100, output_tokens=20, web_searches=0):
+    server_tool_use = None
+    if web_searches:
+        server_tool_use = ServerToolUsage(web_search_requests=web_searches, web_fetch_requests=0)
     return Message(
         id="msg_test",
         type="message",
@@ -42,7 +62,9 @@ def response(*blocks, stop_reason, input_tokens=100, output_tokens=20):
         content=list(blocks),
         stop_reason=stop_reason,
         stop_sequence=None,
-        usage=Usage(input_tokens=input_tokens, output_tokens=output_tokens),
+        usage=Usage(
+            input_tokens=input_tokens, output_tokens=output_tokens, server_tool_use=server_tool_use
+        ),
     )
 
 
@@ -54,11 +76,38 @@ def tool_use(block_id, name="read_cv", tool_input=None):
     return ToolUseBlock(type="tool_use", id=block_id, name=name, input=tool_input or {})
 
 
+def web_search_call(block_id="srvtoolu_1", query="junior python developer israel"):
+    return ServerToolUseBlock(type="server_tool_use", id=block_id, name="web_search", input={"query": query})
+
+
+def web_search_result(tool_use_id="srvtoolu_1"):
+    return WebSearchToolResultBlock(
+        type="web_search_tool_result",
+        tool_use_id=tool_use_id,
+        content=[
+            WebSearchResultBlock(
+                type="web_search_result", url="https://jobs.example.com/1",
+                title="Junior Python Developer", encrypted_content="enc", page_age=None,
+            )
+        ],
+    )
+
+
+def cited_text(value, url="https://jobs.example.com/1", title="Junior Python Developer"):
+    citation = CitationsWebSearchResultLocation(
+        type="web_search_result_location", url=url, title=title,
+        cited_text="...", encrypted_index="idx",
+    )
+    return TextBlock(type="text", text=value, citations=[citation])
+
+
 def assert_valid_history(messages):
     """The rules the real API enforces on the conversation history."""
     roles = [message["role"] for message in messages]
     assert roles[0] == "user"
-    assert all(a != b for a, b in zip(roles, roles[1:])), f"roles must alternate: {roles}"
+    # Two assistant messages in a row are fine (a paused turn and its
+    # continuation), but two user messages in a row are not.
+    assert ("user", "user") not in zip(roles, roles[1:]), f"bad roles: {roles}"
     for index, message in enumerate(messages):
         if message["role"] != "assistant" or isinstance(message["content"], str):
             continue
@@ -248,3 +297,97 @@ def test_api_error_mid_loop_rolls_back_the_whole_request():
         run_agent(client, messages, "Skills?")
 
     assert messages == earlier
+
+
+# --- Server tools: web search, pause_turn, sources, cost ---------------------
+
+
+def test_web_search_answer_text_sources_and_cost():
+    client = FakeClient(
+        response(
+            text("I'll search for junior jobs."), web_search_call(), web_search_result(),
+            text("I found one: "), cited_text("Junior Python Developer at Example"), text("."),
+            stop_reason="end_turn", input_tokens=5000, output_tokens=200, web_searches=1,
+        )
+    )
+    messages = []
+
+    result = run_agent(client, messages, "Find me jobs")
+
+    # Only the text after the last tool block is the answer, joined without separators.
+    assert result.text == "I found one: Junior Python Developer at Example."
+    assert result.sources == [("Junior Python Developer", "https://jobs.example.com/1")]
+    assert result.web_searches == 1
+    assert result.cost_usd == pytest.approx(estimate_cost(config.MODEL, 5000, 200) + 0.01)
+    assert result.tool_calls == 0  # server tools are not run by this program
+    assert_valid_history(messages)
+
+
+def test_pause_turn_is_continued():
+    client = FakeClient(
+        response(web_search_call(), web_search_result(), stop_reason="pause_turn", web_searches=1),
+        response(text("Here are the jobs."), stop_reason="end_turn"),
+    )
+    messages = []
+
+    result = run_agent(client, messages, "Find me jobs")
+
+    assert result.text == "Here are the jobs."
+    assert result.api_calls == 2
+    # The continuation request ends with the paused content, unchanged.
+    second_request = client.messages.requests[1]["messages"]
+    assert second_request[-1]["role"] == "assistant"
+    assert [m["role"] for m in messages] == ["user", "assistant", "assistant"]
+    assert_valid_history(messages)
+
+
+def test_too_many_pauses_stop_and_roll_back(monkeypatch):
+    monkeypatch.setattr(config, "MAX_PAUSE_CONTINUATIONS", 1)
+    client = FakeClient(
+        response(web_search_call(), stop_reason="pause_turn"),
+        response(web_search_call("srvtoolu_2"), stop_reason="pause_turn"),
+    )
+    messages = []
+
+    result = run_agent(client, messages, "Find me jobs")
+
+    assert result.stop == AgentStop.TOO_MANY_PAUSES
+    assert result.rolled_back
+    assert messages == []
+
+
+def test_limit_with_a_waiting_server_tool_rolls_back(monkeypatch):
+    monkeypatch.setattr(config, "MAX_TOOL_CALLS_PER_REQUEST", 0)
+    # A server tool call with no result yet, next to a client tool call.
+    client = FakeClient(response(web_search_call(), tool_use("toolu_1"), stop_reason="tool_use"))
+    messages = []
+
+    result = run_agent(client, messages, "Find jobs and read my CV")
+
+    assert result.stop == AgentStop.MAX_TOOL_CALLS
+    assert result.rolled_back
+    assert messages == []
+
+
+def test_analyze_match_cost_is_added_to_the_request():
+    analysis = MatchAnalysis(
+        score=7, summary="Good fit.", matching_skills=["Python"],
+        missing_skills=[], what_to_emphasize=["Projects"],
+    )
+    job = {
+        "job_title": "Backend Developer", "company": "Example",
+        "job_description": "Backend developer with Python and SQL for a growing team in Tel Aviv.",
+    }
+    client = FakeClient(
+        response(tool_use("toolu_1", name="analyze_match", tool_input=job), stop_reason="tool_use"),
+        # The tool's own API call (messages.parse):
+        SimpleNamespace(parsed_output=analysis, stop_reason="end_turn",
+                        usage=Usage(input_tokens=1000, output_tokens=300)),
+        response(text("Score 7/10."), stop_reason="end_turn"),
+    )
+
+    result = run_agent(client, [], "Does this job fit me?")
+
+    assert result.text == "Score 7/10."
+    assert (result.input_tokens, result.output_tokens) == (1200, 340)  # 2 agent calls + 1 tool call
+    assert result.tool_calls == 1
