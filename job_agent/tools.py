@@ -1,11 +1,14 @@
-"""The agent's tools: the functions Claude may ask the program to run.
+"""The agent's tools: what Claude may ask for.
 
-Claude never runs anything itself. It can only *ask* for a tool by name (a
-`tool_use` block in its response). The agent loop then calls `execute_tool`,
-which runs the matching Python function and returns the result as text.
+There are two kinds of tools:
+- Client tools (read_cv, analyze_match) run here, on this computer. Claude can
+  only *ask* for one (a `tool_use` block); the agent loop then calls
+  `execute_tool`, which runs the matching Python function.
+- Server tools (web_search, web_fetch) run on Anthropic's servers. The program
+  only declares them; their calls and results arrive inside Claude's response.
 
-To add a tool: write the function, describe it in TOOLS (what Claude sees),
-and register it in TOOL_FUNCTIONS (what the program actually runs).
+To add a client tool: write the function, describe it in CLIENT_TOOLS (what
+Claude sees), and register it in TOOL_FUNCTIONS (what the program runs).
 """
 
 import inspect
@@ -14,11 +17,13 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-from anthropic.types import ToolParam
+import anthropic
+from anthropic.types import ToolParam, ToolUnionParam, Usage
+from pydantic import ValidationError
 from pypdf import PdfReader
 from pypdf.errors import PdfReadError
 
-from job_agent import config
+from job_agent import config, matching
 
 logger = logging.getLogger(__name__)
 
@@ -36,6 +41,31 @@ class ToolOutcome:
 
     content: str
     is_error: bool = False
+
+
+@dataclass
+class ToolContext:
+    """What a tool may need besides Claude's input.
+
+    A tool gets it only if it asks for it, by having a parameter named `ctx`
+    (like pytest fixtures). Claude can never set it.
+    """
+
+    client: anthropic.Anthropic
+    # Tokens used by API calls that tools make themselves (e.g. analyze_match),
+    # so the agent loop can add them to the request's cost.
+    input_tokens: int = 0
+    output_tokens: int = 0
+
+    def add_usage(self, usage: Usage) -> None:
+        self.input_tokens += usage.input_tokens
+        self.output_tokens += usage.output_tokens
+
+    def take_usage(self) -> tuple[int, int]:
+        """Return the tokens recorded so far, and reset the counters."""
+        used = (self.input_tokens, self.output_tokens)
+        self.input_tokens = self.output_tokens = 0
+        return used
 
 
 def display_path(path: Path) -> str:
@@ -98,12 +128,48 @@ def _read_pdf_text(path: Path) -> str:
         raise ToolError(f"Could not read the PDF {display_path(path)}: {error}") from error
 
 
+def analyze_match(job_title: str, company: str, job_description: str, ctx: ToolContext) -> str:
+    """Compare one job with the CV and return the analysis as JSON text.
+
+    The CV is read from the file here, never taken from Claude, so the analysis
+    is based only on what the CV really says. See matching.py.
+    """
+    for name, value in (("job_title", job_title), ("company", company),
+                        ("job_description", job_description)):
+        if not isinstance(value, str):
+            raise ToolError(f"{name} must be a string.")
+    if len(job_description.strip()) < 50:
+        raise ToolError(
+            "The job description is empty or too short. Fetch the posting, "
+            "or ask the user to paste its full text."
+        )
+    cv_text = read_cv()
+
+    try:
+        response = matching.request_match_analysis(
+            ctx.client, cv_text, job_title, company, job_description
+        )
+    except anthropic.APIError as error:
+        raise ToolError(f"The analysis request failed: {error.message}") from error
+    except ValidationError as error:
+        # The answer did not fit the form (e.g. a score of 11). Rare, because
+        # the API already enforces the schema; pydantic is the second check.
+        raise ToolError(f"The analysis did not pass validation ({error.error_count()} errors).") from error
+
+    ctx.add_usage(response.usage)  # we pay for this call, so count it
+    analysis = response.parsed_output
+    if analysis is None:
+        raise ToolError(f"The analysis stopped early (stop_reason: {response.stop_reason}).")
+    logger.info("Match score: %d/10 for %s at %s", analysis.score, job_title, company)
+    return analysis.model_dump_json(indent=2)
+
+
 # --- What Claude sees ------------------------------------------------------
 
-# Each tool is described by a name, a description (Claude reads it to decide
-# WHEN to use the tool, so it matters as much as a prompt) and a JSON Schema
-# of its input. read_cv takes no input, so its schema has no properties.
-TOOLS: list[ToolParam] = [
+# Each client tool is described by a name, a description (Claude reads it to
+# decide WHEN to use the tool, so it matters as much as a prompt) and a JSON
+# Schema of its input. read_cv takes no input, so its schema has no properties.
+CLIENT_TOOLS: list[ToolParam] = [
     {
         "name": "read_cv",
         "description": (
@@ -114,17 +180,63 @@ TOOLS: list[ToolParam] = [
         ),
         "input_schema": {"type": "object", "properties": {}},
     },
+    {
+        "name": "analyze_match",
+        "description": (
+            "Score how well one job fits the user's CV (1-10), with matching skills, "
+            "missing skills and what to emphasize. The tool reads the CV itself. "
+            "Use it when the user wants to know whether a job fits them. Pass the "
+            "FULL job description, exactly as fetched or pasted - do not summarize it."
+        ),
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "job_title": {"type": "string", "description": "The job title."},
+                "company": {"type": "string", "description": "The company name, or 'unknown'."},
+                "job_description": {
+                    "type": "string",
+                    "description": "The full text of the job posting.",
+                },
+            },
+            "required": ["job_title", "company", "job_description"],
+        },
+    },
 ]
+
+# Server tools: Anthropic runs them. "allowed_callers": ["direct"] turns off
+# "dynamic filtering" (where Claude runs code to filter results first): the
+# responses stay simpler, and with a cheap model the extra tokens cost little.
+SERVER_TOOLS: list[ToolUnionParam] = [
+    {
+        "type": "web_search_20260318",
+        "name": "web_search",
+        "max_uses": config.WEB_SEARCH_MAX_USES,
+        "user_location": config.WEB_SEARCH_LOCATION,
+        "allowed_callers": ["direct"],
+    },
+    {
+        "type": "web_fetch_20260318",
+        "name": "web_fetch",
+        "max_uses": config.WEB_FETCH_MAX_USES,
+        "max_content_tokens": config.WEB_FETCH_MAX_CONTENT_TOKENS,
+        "blocked_domains": config.WEB_FETCH_BLOCKED_DOMAINS,
+        "allowed_callers": ["direct"],
+    },
+]
+
+# Everything sent to Claude in the `tools` parameter.
+TOOLS: list[ToolUnionParam] = [*CLIENT_TOOLS, *SERVER_TOOLS]
 
 # --- What the program runs -------------------------------------------------
 
-# Tool name (as Claude asks for it) -> the Python function that runs it.
+# Client tool name (as Claude asks for it) -> the Python function that runs it.
 TOOL_FUNCTIONS: dict[str, Callable[..., str]] = {
     "read_cv": read_cv,
+    "analyze_match": analyze_match,
 }
 
 
-def execute_tool(name: str, tool_input: object) -> ToolOutcome:
+def execute_tool(name: str, tool_input: object, ctx: ToolContext | None = None) -> ToolOutcome:
     """Run the tool Claude asked for and return its result.
 
     Never raises: every failure becomes an error result (is_error=True) that is
@@ -137,16 +249,23 @@ def execute_tool(name: str, tool_input: object) -> ToolOutcome:
         return ToolOutcome(f"Error: unknown tool '{name}'. Available tools: {available}.", True)
     if not isinstance(tool_input, dict):
         return ToolOutcome(f"Error: the input for {name} must be a JSON object.", True)
+    if "ctx" in tool_input:
+        return ToolOutcome(f"Error: invalid input for {name}: unexpected argument 'ctx'.", True)
+
+    arguments = dict(tool_input)
+    signature = inspect.signature(function)
+    if "ctx" in signature.parameters:  # the tool asked for the context
+        arguments["ctx"] = ctx
 
     # Check the input against the function's parameters BEFORE calling it, so
     # bad input from Claude (a missing or unexpected argument) gets a clear message.
     try:
-        inspect.signature(function).bind(**tool_input)
+        signature.bind(**arguments)
     except TypeError as error:
         return ToolOutcome(f"Error: invalid input for {name}: {error}", True)
 
     try:
-        result = function(**tool_input)
+        result = function(**arguments)
     except ToolError as error:
         return ToolOutcome(f"Error: {error}", True)
     except Exception:

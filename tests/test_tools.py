@@ -1,9 +1,17 @@
 """Tests for the tools. No API calls."""
 
+import json
+from types import SimpleNamespace
+
+import anthropic
+import httpx2
 import pytest
+from anthropic.types import Usage
+from pydantic import ValidationError
 
 from job_agent import config, tools
-from job_agent.tools import ToolError, execute_tool, read_cv
+from job_agent.matching import MatchAnalysis
+from job_agent.tools import ToolContext, ToolError, execute_tool, read_cv
 
 SAMPLE_CV = config.PROJECT_ROOT / "sample_data" / "sample_cv.pdf"
 
@@ -125,5 +133,112 @@ def test_long_results_are_cut(monkeypatch):
     assert outcome.content.startswith("x" * 10 + "\n[... cut")
 
 
-def test_every_tool_definition_has_a_function():
-    assert {tool["name"] for tool in tools.TOOLS} == set(tools.TOOL_FUNCTIONS)
+def test_every_client_tool_has_a_function():
+    assert {tool["name"] for tool in tools.CLIENT_TOOLS} == set(tools.TOOL_FUNCTIONS)
+
+
+def test_server_tools_are_declared_safely():
+    by_name = {tool["name"]: tool for tool in tools.SERVER_TOOLS}
+    assert set(by_name) == {"web_search", "web_fetch"}
+    assert "linkedin.com" in by_name["web_fetch"]["blocked_domains"]
+    assert all(tool["allowed_callers"] == ["direct"] for tool in tools.SERVER_TOOLS)
+    assert all(tool["max_uses"] >= 1 for tool in tools.SERVER_TOOLS)
+
+
+def test_claude_cannot_set_the_context():
+    outcome = execute_tool("read_cv", {"ctx": "fake"})
+    assert outcome.is_error
+    assert "ctx" in outcome.content
+
+
+# --- analyze_match (with a fake client: no API calls) ------------------------
+
+JOB = {
+    "job_title": "Junior Backend Developer",
+    "company": "Example Ltd",
+    "job_description": "We are looking for a junior backend developer with Python, "
+    "SQL and Docker. Experience with REST APIs is an advantage.",
+}
+
+ANALYSIS = MatchAnalysis(
+    score=8,
+    summary="Strong Python and SQL; no Docker.",
+    matching_skills=["Python", "SQL", "REST APIs"],
+    missing_skills=["Docker"],
+    what_to_emphasize=["Library Management API project"],
+)
+
+
+def fake_client(parsed_output=ANALYSIS, stop_reason="end_turn", error=None):
+    """A client whose messages.parse returns a fixed answer (or raises)."""
+    calls = []
+
+    def parse(**request):
+        calls.append(request)
+        if error:
+            raise error
+        return SimpleNamespace(
+            parsed_output=parsed_output,
+            stop_reason=stop_reason,
+            usage=Usage(input_tokens=900, output_tokens=150),
+        )
+
+    return SimpleNamespace(messages=SimpleNamespace(parse=parse), calls=calls)
+
+
+def test_analyze_match_returns_the_analysis_and_counts_tokens(use_cv):
+    use_cv(SAMPLE_CV)
+    client = fake_client()
+    ctx = ToolContext(client)
+
+    outcome = execute_tool("analyze_match", JOB, ctx)
+
+    assert not outcome.is_error
+    assert json.loads(outcome.content)["score"] == 8
+    assert (ctx.input_tokens, ctx.output_tokens) == (900, 150)
+    request = client.calls[0]
+    assert request["output_format"] is MatchAnalysis
+    # The CV comes from the file, and the job from Claude's input.
+    assert "NOA EXAMPLE" in request["messages"][0]["content"]
+    assert "Docker" in request["messages"][0]["content"]
+
+
+def test_analyze_match_rejects_a_too_short_description(use_cv):
+    use_cv(SAMPLE_CV)
+    client = fake_client()
+    outcome = execute_tool("analyze_match", {**JOB, "job_description": "Python dev"}, ToolContext(client))
+    assert outcome.is_error
+    assert client.calls == []  # no API call was made
+
+
+def test_analyze_match_refusal_is_an_error_but_still_counted(use_cv):
+    use_cv(SAMPLE_CV)
+    ctx = ToolContext(fake_client(parsed_output=None, stop_reason="refusal"))
+    outcome = execute_tool("analyze_match", JOB, ctx)
+    assert outcome.is_error
+    assert "stopped early" in outcome.content
+    assert ctx.input_tokens == 900
+
+
+def test_analyze_match_api_error_is_an_error_result(use_cv):
+    use_cv(SAMPLE_CV)
+    error = anthropic.APIConnectionError(request=httpx2.Request("POST", "https://api.anthropic.com"))
+    outcome = execute_tool("analyze_match", JOB, ToolContext(fake_client(error=error)))
+    assert outcome.is_error
+    assert "analysis request failed" in outcome.content
+
+
+def test_analysis_score_must_be_between_1_and_10():
+    with pytest.raises(ValidationError):
+        MatchAnalysis(**{**ANALYSIS.model_dump(), "score": 11})
+
+
+def test_analyze_match_invalid_answer_is_an_error_result(use_cv):
+    use_cv(SAMPLE_CV)
+    try:
+        MatchAnalysis(**{**ANALYSIS.model_dump(), "score": 0})
+    except ValidationError as validation_error:
+        error = validation_error
+    outcome = execute_tool("analyze_match", JOB, ToolContext(fake_client(error=error)))
+    assert outcome.is_error
+    assert "did not pass validation" in outcome.content
