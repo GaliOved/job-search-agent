@@ -12,6 +12,7 @@ def private_db(tmp_path, monkeypatch):
     """Every test gets its own empty database, so no test ever touches the real one in private/."""
     monkeypatch.setattr(config, "DB_PATH", tmp_path / "private" / "test.db")
     monkeypatch.setattr(config, "OLD_USER_COMPANIES_PATH", tmp_path / "private" / "companies.json")
+    monkeypatch.setattr(config, "LOG_PATH", tmp_path / "private" / "agent.log")
 
 
 @pytest.fixture

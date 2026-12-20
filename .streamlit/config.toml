@@ -1,0 +1,13 @@
+# Streamlit settings for this app (see job_agent/web.py).
+
+[server]
+# Only this computer can open the app: it holds the API key and private data.
+address = "localhost"
+
+[browser]
+# Don't send usage statistics to Streamlit.
+gatherUsageStats = false
+
+[client]
+# Hide the "Deploy" button: this app must not be put on the internet as it is.
+toolbarMode = "minimal"
