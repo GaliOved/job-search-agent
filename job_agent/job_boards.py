@@ -225,6 +225,7 @@ def _http_get(url: str) -> tuple[int, str]:
             body = response.read(config.JOB_BOARD_MAX_PAGE_BYTES + 1)
             status = response.status
     except urllib.error.HTTPError as error:  # 404, 500... - the caller decides
+        error.close()  # the error holds the open response: close it
         return error.code, ""
     except (urllib.error.URLError, TimeoutError, OSError) as error:
         reason = getattr(error, "reason", error)

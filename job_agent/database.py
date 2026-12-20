@@ -146,9 +146,13 @@ def connect() -> sqlite3.Connection:
     path = config.DB_PATH
     path.parent.mkdir(parents=True, exist_ok=True)
     connection = sqlite3.connect(path)
-    connection.row_factory = sqlite3.Row  # read columns by name: row["title"]
-    connection.execute("PRAGMA foreign_keys = ON")  # SQLite checks foreign keys only when asked
-    connection.executescript(SCHEMA)
+    try:
+        connection.row_factory = sqlite3.Row  # read columns by name: row["title"]
+        connection.execute("PRAGMA foreign_keys = ON")  # SQLite checks foreign keys only when asked
+        connection.executescript(SCHEMA)
+    except sqlite3.Error:
+        connection.close()  # e.g. a damaged file: don't leave it open
+        raise
     return connection
 
 
