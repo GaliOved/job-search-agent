@@ -203,6 +203,32 @@ The app holds the API key, so it runs on this computer only: `.streamlit/config.
 binds it to `localhost`, hides Streamlit's "Deploy" button and turns off its usage
 statistics.
 
+## Demo mode: try it without an API key
+
+```bash
+python -m job_agent.cli --demo       # in the terminal: press Enter to ask each question
+streamlit run app.py -- --demo       # in the web app: press the button
+```
+
+Demo mode replays one real, recorded conversation with Noa, a fake CS student
+([`sample_data/sample_cv.txt`](sample_data/sample_cv.txt)): the agent reads her CV,
+scans 86 company job boards, compares two jobs with her CV, saves the better one, and
+marks it as applied. No API key is needed, nothing is spent, and nothing goes online.
+
+Like a flight simulator replaying a recorded flight, the cockpit is real and only the
+view outside comes from the recording ([`job_agent/demo.py`](job_agent/demo.py)):
+
+- **Recorded** - only what comes from outside the computer: Claude's answers, in order,
+  and what the job boards returned
+  ([`sample_data/demo_recording.json`](sample_data/demo_recording.json), December 2026).
+- **Run for real** - the agent loop, the tools, the safety limits, the step log, and a
+  fresh database in a temporary folder. Your own CV, database and log are never touched.
+
+The demo answers only its recorded questions, since Claude's recorded answers fit only
+those. A test replays the recording on every push, so a code change that breaks the
+agent is caught. To record it again (real API calls, about $0.02; it asks first):
+`python -m job_agent.demo record`.
+
 ## Tests
 
 ```bash
