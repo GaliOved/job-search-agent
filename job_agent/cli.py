@@ -14,7 +14,7 @@ from collections.abc import Callable
 import anthropic
 from anthropic.types import MessageParam
 
-from job_agent import config
+from job_agent import config, database
 from job_agent.agent import AgentResult, run_agent
 from job_agent.logs import setup_logging
 from job_agent.tools import display_path
@@ -23,6 +23,7 @@ PASTE_END = "/end"
 
 HELP_TEXT = (
     "Commands: /paste - send a text with several lines (a job description), "
+    "/jobs [status] - show your saved jobs (no API call), "
     "/reset - start a new conversation, /stats - show usage so far, "
     "/help - show this, /exit - quit"
 )
@@ -39,6 +40,18 @@ def read_paste(read_line: Callable[[], str] = input) -> str:
     while (line := read_line()).strip() != PASTE_END:
         lines.append(line)
     return "\n".join(lines).strip()
+
+
+def show_jobs(command: str) -> str:
+    """/jobs or /jobs <status>: the saved jobs, read from the database (no API call, free)."""
+    parts = command.split()
+    status = parts[1] if len(parts) > 1 else None
+    if status is not None and status not in database.STATUSES:
+        return f"Unknown status '{status}'. Use one of: {', '.join(database.STATUSES)}."
+    try:
+        return database.describe_jobs(status)
+    except database.TrackerError as error:
+        return f"[error] {error}"
 
 
 def describe_api_error(error: anthropic.APIError) -> str:
@@ -126,6 +139,9 @@ def run_chat() -> None:
             break
         if user_input == "/help":
             print(HELP_TEXT)
+            continue
+        if user_input.split()[0] == "/jobs":
+            print(show_jobs(user_input))
             continue
         if user_input == "/reset":
             messages = []

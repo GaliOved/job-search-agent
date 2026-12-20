@@ -4,7 +4,7 @@ import json
 
 import pytest
 
-from job_agent import companies, config
+from job_agent import companies, config, database
 from job_agent.companies import Company, CompanyListError, greenhouse_guesses
 from job_agent.job_boards import PositionSummary
 from job_agent.tools import execute_tool
@@ -44,7 +44,6 @@ def lists(tmp_path, monkeypatch):
     default_path = tmp_path / "default_companies.json"
     default_path.write_text("[]")
     monkeypatch.setattr(companies, "DEFAULT_COMPANIES_PATH", default_path)
-    monkeypatch.setattr(config, "USER_COMPANIES_PATH", tmp_path / "private" / "companies.json")
 
     def set_default(*items):
         default_path.write_text(json.dumps([vars(item) for item in items]))
@@ -99,8 +98,7 @@ def test_add_company_saves_the_name_from_the_job_board(web, lists):
     outcome = execute_tool("add_company", {"board_url": COMEET_POSTING})
 
     assert "Added Example Ltd" in outcome.content
-    saved = json.loads(config.USER_COMPANIES_PATH.read_text())
-    assert saved == [{"name": "Example Ltd", "source": "Comeet", "board_url": COMEET_BOARD}]
+    assert companies.user_companies() == [Company("Example Ltd", "Comeet", COMEET_BOARD)]
 
 
 def test_add_company_twice_keeps_one(web, lists):
@@ -135,12 +133,31 @@ def test_default_companies_cannot_be_removed_from_the_chat(lists):
         companies.remove("Similarweb")
 
 
-def test_damaged_list_is_a_clear_error(lists):
-    config.USER_COMPANIES_PATH.parent.mkdir(parents=True)
-    config.USER_COMPANIES_PATH.write_text("not json")
+def test_damaged_default_list_is_a_clear_error(lists, tmp_path):
+    (tmp_path / "default_companies.json").write_text("not json")
     outcome = execute_tool("list_companies", {})
     assert outcome.is_error
     assert "damaged" in outcome.content
+
+
+def test_the_old_company_file_moves_into_the_database_once(lists):
+    old = config.OLD_USER_COMPANIES_PATH
+    old.parent.mkdir(parents=True, exist_ok=True)
+    old.write_text(json.dumps([{"name": "Example Ltd", "source": "Comeet", "board_url": COMEET_BOARD}]))
+
+    assert companies.user_companies() == [Company("Example Ltd", "Comeet", COMEET_BOARD)]
+    assert not old.exists()
+    assert old.with_name("companies.json.bak").exists()  # the old file is kept, renamed
+    assert len(companies.user_companies()) == 1  # moved once, not again
+
+
+def test_a_damaged_old_company_file_is_left_alone(lists):
+    old = config.OLD_USER_COMPANIES_PATH
+    old.parent.mkdir(parents=True, exist_ok=True)
+    old.write_text("not json")
+
+    assert companies.user_companies() == []
+    assert old.exists()
 
 
 # --- The scan --------------------------------------------------------------------
@@ -315,6 +332,98 @@ def test_scan_rejects_bad_title_words(lists, bad):
 
 def test_scan_rejects_an_unknown_level(lists):
     assert execute_tool("scan_companies", {"level": "expert"}).is_error
+
+
+# --- New positions and saved jobs in the scan -----------------------------------
+
+SIMILARWEB = Company("Similarweb", "Greenhouse", "https://job-boards.greenhouse.io/similarweb")
+
+
+def gh_board(*titles):
+    """A Greenhouse board in Tel Aviv, with a different link for each title."""
+    return json.dumps({"jobs": [
+        {"id": 100 + number, "title": title, "location": {"name": "Tel Aviv"},
+         "updated_at": "2026-12-18T10:00:00-05:00"}
+        for number, title in enumerate(titles)
+    ]})
+
+
+def gh_link(number):
+    return f"https://job-boards.greenhouse.io/similarweb/jobs/{100 + number}"
+
+
+def test_the_first_scan_marks_nothing_new(web, lists):
+    lists(SIMILARWEB)
+    web.pages[f"{GH_API}/similarweb/jobs"] = (200, gh_board("Data Engineer"))
+
+    text = execute_tool("scan_companies", {}).content
+
+    assert "NEW" not in text
+
+
+def test_a_later_scan_marks_positions_no_earlier_scan_saw(web, lists):
+    lists(SIMILARWEB)
+    web.pages[f"{GH_API}/similarweb/jobs"] = (200, gh_board("Data Engineer"))
+    execute_tool("scan_companies", {})
+    web.pages[f"{GH_API}/similarweb/jobs"] = (200, gh_board("Data Engineer", "QA Engineer"))
+
+    text = execute_tool("scan_companies", {}).content
+
+    assert f"QA Engineer | Tel Aviv | updated 2026-12-18 | {gh_link(1)} | NEW" in text
+    assert f"{gh_link(0)} | NEW" not in text
+    assert "NEW: no earlier scan saw it" in text
+
+
+def test_a_scan_at_one_level_remembers_every_level(web, lists):
+    lists(SIMILARWEB)
+    web.pages[f"{GH_API}/similarweb/jobs"] = (200, gh_board("Junior Developer", "Senior Developer"))
+    execute_tool("scan_companies", {"level": "entry"})
+    execute_tool("scan_companies", {"level": "entry"})
+
+    text = execute_tool("scan_companies", {"level": "senior"}).content
+
+    assert "Senior Developer" in text
+    assert "NEW" not in text  # the entry-level scan already saw it
+
+
+def test_only_new_positions(web, lists):
+    lists(SIMILARWEB)
+    web.pages[f"{GH_API}/similarweb/jobs"] = (200, gh_board("Data Engineer"))
+    execute_tool("scan_companies", {})
+    web.pages[f"{GH_API}/similarweb/jobs"] = (200, gh_board("Data Engineer", "QA Engineer"))
+
+    text = execute_tool("scan_companies", {"only_new": True}).content
+
+    assert "only new positions" in text
+    assert "QA Engineer" in text
+    assert "Data Engineer" not in text
+
+
+def test_only_new_on_the_first_scan_explains_why_there_are_none(web, lists):
+    lists(SIMILARWEB)
+    web.pages[f"{GH_API}/similarweb/jobs"] = (200, gh_board("Data Engineer"))
+
+    text = execute_tool("scan_companies", {"only_new": True}).content
+
+    assert "This is the first scan" in text
+    assert "Found 0" in text
+
+
+def test_scan_marks_saved_jobs_by_link_and_by_name(web, lists):
+    lists(SIMILARWEB)
+    web.pages[f"{GH_API}/similarweb/jobs"] = (200, gh_board("Data Engineer", "QA Engineer", "DevOps Engineer"))
+    database.save_job("Data Engineer", "Similarweb", url=gh_link(0), status="applied")
+    database.save_job("qa  engineer", "similarweb")  # saved by name only, without the link
+
+    text = execute_tool("scan_companies", {}).content
+
+    assert f"{gh_link(0)} | saved: applied" in text
+    assert f"{gh_link(1)} | saved: interesting" in text
+    assert f"{gh_link(2)} | saved" not in text
+
+
+def test_scan_rejects_a_bad_only_new(lists):
+    assert execute_tool("scan_companies", {"only_new": "yes"}).is_error
 
 
 def test_the_default_list_in_the_repository_is_valid():

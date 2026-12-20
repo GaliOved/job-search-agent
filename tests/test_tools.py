@@ -9,7 +9,7 @@ import pytest
 from anthropic.types import Usage
 from pydantic import ValidationError
 
-from job_agent import config, tools
+from job_agent import config, database, tools
 from job_agent.matching import MatchAnalysis, RequirementCheck, compute_score
 from job_agent.tools import ToolContext, ToolError, execute_tool, read_cv
 
@@ -300,3 +300,136 @@ def test_every_sample_cv_is_readable_and_fictional(use_cv, name):
     text = read_cv()
     assert "EXPERIENCE" in text or "PROJECTS" in text
     assert "is a fictional person" in text  # never a real person's CV in the repository
+
+
+# --- The job tracker tools ---------------------------------------------------------
+
+GH_POSTING = "https://job-boards.greenhouse.io/example/jobs/123"
+GH_POSTING_API = "https://boards-api.greenhouse.io/v1/boards/example/jobs/123"
+
+
+def test_save_job_by_name_only_with_a_status(web):
+    outcome = execute_tool(
+        "save_job", {"title": "Backend Developer", "company": "Example", "status": "applied"}
+    )
+
+    assert not outcome.is_error
+    assert "Saved job #1: Backend Developer at Example (status: applied)" in outcome.content
+    assert "No posting text is saved" in outcome.content
+    assert web.calls == []  # no link: nothing to read
+
+
+def test_save_job_reads_a_greenhouse_posting_by_itself(web):
+    web.pages[GH_POSTING_API] = (200, json.dumps({
+        "title": "Backend Developer", "company_name": "Example", "location": {"name": "Haifa"},
+        "content": "&lt;h2&gt;About&lt;/h2&gt;&lt;p&gt;Python and SQL&lt;/p&gt;",
+    }))
+
+    outcome = execute_tool("save_job", {"title": "Backend Developer", "company": "Example", "url": GH_POSTING})
+
+    assert "read from the job board" in outcome.content
+    job = database.get_job(1)
+    assert "Python and SQL" in job.description
+    assert job.location == "Haifa"
+
+
+def test_save_job_with_a_link_it_cannot_read_still_saves_the_job(web):
+    outcome = execute_tool(
+        "save_job", {"title": "Backend Developer", "company": "Example", "url": "https://example.com/jobs/7"}
+    )
+
+    assert not outcome.is_error
+    assert database.get_job(1).url == "https://example.com/jobs/7"
+    assert web.calls == []  # only Comeet and Greenhouse are read
+
+
+def test_save_job_keeps_a_pasted_text_without_reading_the_link(web):
+    text = "We are looking for a backend developer with Python, SQL and Docker experience."
+    execute_tool(
+        "save_job", {"title": "Backend Developer", "company": "Example", "url": GH_POSTING, "description": text}
+    )
+    assert database.get_job(1).description == text
+    assert web.calls == []
+
+
+@pytest.mark.parametrize("bad", [
+    {"title": "", "company": "Example"},
+    {"title": "Dev", "company": "Example", "status": "hired"},
+    {"title": "Dev", "company": "Example", "url": "example.com/jobs/1"},
+    {"title": "Dev", "company": "Example", "notes": 5},
+])
+def test_save_job_rejects_bad_input(bad):
+    assert execute_tool("save_job", bad).is_error
+    assert database.list_jobs() == []
+
+
+def test_list_jobs_and_update_status():
+    execute_tool("save_job", {"title": "Backend Developer", "company": "Example", "status": "applied"})
+
+    outcome = execute_tool("update_status", {"job_id": 1, "status": "interview", "note": "Jan 5, 10:00"})
+
+    assert "Job #1 (Backend Developer at Example): applied -> interview. The note was added." in outcome.content
+    listing = execute_tool("list_jobs", {"status": "interview"}).content
+    assert "#1 | Backend Developer | Example | interview" in listing
+    assert "Jan 5, 10:00" in listing
+
+
+@pytest.mark.parametrize("job_id", ["1", True, 0, 1.5])
+def test_update_status_needs_a_job_number(job_id):
+    execute_tool("save_job", {"title": "Backend Developer", "company": "Example"})
+    outcome = execute_tool("update_status", {"job_id": job_id, "status": "applied"})
+    assert outcome.is_error
+    assert "job_id must be a job number" in outcome.content
+
+
+def test_update_status_of_an_unknown_job_tells_claude_what_to_do():
+    outcome = execute_tool("update_status", {"job_id": 7, "status": "applied"})
+    assert outcome.is_error
+    assert "Call list_jobs" in outcome.content
+
+
+def test_analyze_match_is_saved_and_the_tracker_shows_the_score(use_cv):
+    use_cv(SAMPLE_CV)
+    execute_tool("analyze_match", {**JOB, "url": GH_POSTING}, ToolContext(fake_client()))
+
+    execute_tool("save_job", {"title": JOB["job_title"], "company": JOB["company"], "url": GH_POSTING})
+
+    job = database.get_job(1)
+    assert job.score is not None
+    assert job.description == JOB["job_description"]  # taken from the analysis, not copied by Claude
+
+
+def test_analyze_match_of_a_saved_job_uses_its_saved_text(use_cv):
+    use_cv(SAMPLE_CV)
+    database.save_job(JOB["job_title"], JOB["company"], description=JOB["job_description"])
+    client = fake_client()
+
+    outcome = execute_tool(
+        "analyze_match", {"job_title": JOB["job_title"], "company": JOB["company"], "job_id": 1}, ToolContext(client)
+    )
+
+    assert not outcome.is_error
+    assert JOB["job_description"] in str(client.calls[0])
+    assert database.get_job(1).score == json.loads(outcome.content)["score"]
+
+
+def test_analyze_match_of_a_saved_job_without_text_asks_for_it(use_cv):
+    use_cv(SAMPLE_CV)
+    database.save_job("Backend Developer", "Example")
+    client = fake_client()
+
+    outcome = execute_tool(
+        "analyze_match", {"job_title": "Backend Developer", "company": "Example", "job_id": 1}, ToolContext(client)
+    )
+
+    assert outcome.is_error
+    assert "No posting text is saved for job #1" in outcome.content
+    assert client.calls == []  # no paid request was made
+
+
+def test_analyze_match_needs_a_text_or_a_saved_job(use_cv):
+    use_cv(SAMPLE_CV)
+    outcome = execute_tool(
+        "analyze_match", {"job_title": "Dev", "company": "Example"}, ToolContext(fake_client())
+    )
+    assert outcome.is_error

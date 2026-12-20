@@ -1,6 +1,7 @@
 """Tests for the CLI helpers. No API calls."""
 
-from job_agent.cli import read_paste
+from job_agent import database
+from job_agent.cli import read_paste, show_jobs
 
 
 def fake_input(*lines):
@@ -20,3 +21,15 @@ def test_paste_end_line_may_have_spaces():
 
 def test_empty_paste_returns_empty_text():
     assert read_paste(fake_input("", "/end")) == ""
+
+
+def test_jobs_command_shows_the_saved_jobs():
+    database.save_job("Backend Developer", "Example", status="applied")
+    database.save_job("QA Engineer", "Other Ltd")
+
+    assert "Backend Developer" in show_jobs("/jobs")
+    assert "QA Engineer" not in show_jobs("/jobs applied")
+
+
+def test_jobs_command_with_an_unknown_status():
+    assert "Unknown status 'hired'" in show_jobs("/jobs hired")

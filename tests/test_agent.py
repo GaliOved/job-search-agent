@@ -440,6 +440,13 @@ def test_system_prompt_rules_found_in_real_runs():
     assert "scan that level with no title_words, and do not read the CV" in prompt
 
 
+def test_system_prompt_tracker_rules():
+    prompt = system_prompt()
+    assert "never assume they applied" in prompt
+    assert "only a title and a company" in prompt
+    assert "don't pass the description: the\n  program reads it" in prompt
+
+
 def test_system_prompt_tells_the_agent_where_search_looks(monkeypatch):
     monkeypatch.setattr(config, "WEB_SEARCH_ALLOWED_DOMAINS", ["comeet.com", "greenhouse.io"])
     assert "only covers these job-board sites: comeet.com, greenhouse.io" in system_prompt()

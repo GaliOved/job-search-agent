@@ -7,8 +7,8 @@ like two address books:
 
 - The default list (default_companies.json, in this repository), chosen for
   the project. Company names and job-board links are public information.
-- The user's list (private/companies.json, ignored by git): companies the user
-  added by name. Stage 5 moves it into the SQLite database.
+- The user's list: companies the user added by name. It is private, so it
+  lives in the SQLite database in private/ (see database.py).
 
 Adding a company by name: find_board() first guesses the company's Greenhouse
 board from its name, which is free. If that fails, Claude searches the web for
@@ -18,17 +18,19 @@ confirms what was found before add() saves it.
 scan() reads every board on both lists and keeps the positions that fit:
 technical (related to code), in the wanted country, and optionally at one
 experience level or with certain words in the title. Reading the boards costs
-no API tokens; only the list of matches goes to Claude.
+no API tokens; only the list of matches goes to Claude. The scan also marks
+the positions that earlier scans did not see (NEW), and the ones the user
+already saved in the job tracker.
 """
 
 import json
 import logging
 import re
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import asdict, dataclass, field
+from dataclasses import dataclass, field
 from pathlib import Path
 
-from job_agent import config, job_boards
+from job_agent import config, database, job_boards
 from job_agent.job_boards import CompanyPositions, JobBoardError, PositionSummary
 
 logger = logging.getLogger(__name__)
@@ -64,14 +66,7 @@ def default_companies() -> list[Company]:
 
 
 def user_companies() -> list[Company]:
-    return _load(config.USER_COMPANIES_PATH)
-
-
-def _save_user_companies(companies: list[Company]) -> None:
-    path = config.USER_COMPANIES_PATH
-    path.parent.mkdir(parents=True, exist_ok=True)
-    text = json.dumps([asdict(company) for company in companies], indent=2, ensure_ascii=False)
-    path.write_text(text + "\n", encoding="utf-8")
+    return [Company(name, source, board_url) for name, source, board_url in database.user_companies()]
 
 
 def all_companies() -> list[Company]:
@@ -190,15 +185,14 @@ def add(url: str) -> tuple[Company, bool]:
     if not isinstance(board, CompanyPositions):
         raise JobBoardError("No company job board was found at this link.")
     company = Company(board.company, board.source, board_url)
-    _save_user_companies([*user_companies(), company])
+    database.add_user_company(company.name, company.source, company.board_url)
     return company, True
 
 
 def remove(name: str) -> Company:
     """Remove a company from the user's list, by name (any case)."""
     key = name.strip().lower()
-    companies = user_companies()
-    found = [company for company in companies if company.name.lower() == key]
+    found = [company for company in user_companies() if company.name.lower() == key]
     if not found:
         if any(company.name.lower() == key for company in default_companies()):
             raise CompanyListError(
@@ -206,7 +200,8 @@ def remove(name: str) -> Company:
                 "not from the chat."
             )
         raise CompanyListError(f"{name} is not on the user's company list.")
-    _save_user_companies([company for company in companies if company not in found])
+    for company in found:
+        database.remove_user_company(company.board_url)
     return found[0]
 
 
@@ -237,20 +232,38 @@ class ScanResult:
     # list is short, they are listed too, after the matches: the words then only
     # decide the order, so no job is lost because its title leaves out a word.
     others: list[tuple[str, PositionSummary]] = field(default_factory=list)
+    only_new: bool = False  # only positions that earlier scans did not see
+    first_scan: bool = False  # no earlier scan: nothing can be new yet
+    new_urls: set[str] = field(default_factory=set)  # positions no earlier scan saw
+    saved: dict[str, str] = field(default_factory=dict)  # url -> status in the job tracker
 
     def to_text(self) -> str:
         if self.companies == 0:
             return "There are no companies on the lists yet. The user can add companies by name."
         where = f" in {config.JOB_COUNTRY}" if config.JOB_COUNTRY else ""
         words = f", title words: {', '.join(self.title_words)}" if self.title_words else ""
+        new = ", only new positions" if self.only_new else ""
         matches = _newest_first(self.matches)
         limit = config.SCAN_MAX_LISTED
         lines = [
             f"Scanned the job boards of {self.companies} companies for open technical "
-            f"positions{where} (level: {self.level}{words}). All of them are open now, "
+            f"positions{where} (level: {self.level}{words}{new}). All of them are open now, "
             "whatever their date.",
+        ]
+        if self.only_new and self.first_scan:
+            lines.append(
+                "This is the first scan, so no position can be new yet. From now on, positions "
+                "that a scan finds for the first time are marked NEW."
+            )
+        others_listed = self.others if len(matches) + len(self.others) <= limit else []
+        shown = [*matches[:limit], *others_listed]
+        if any(position.url in self.new_urls or position.url in self.saved for _, position in shown):
+            lines.append(
+                "NEW: no earlier scan saw it. saved: already in the user's job tracker, with its status."
+            )
+        lines += [
             f"Found {len(matches)}" + (" with the title words" if self.title_words else "") + ", newest first:",
-            *[_line(match) for match in matches[:limit]],
+            *[self._line(match) for match in matches[:limit]],
         ]
         if len(matches) > limit:
             lines.append(
@@ -262,7 +275,7 @@ class ScanResult:
                 "",
                 f"Other technical positions at this level ({len(self.others)}), without the "
                 "title words - titles often leave out the area, so check them too:",
-                *[_line(other) for other in _newest_first(self.others)],
+                *[self._line(other) for other in _newest_first(self.others)],
             ]
         elif self.others:
             lines.append(
@@ -274,14 +287,16 @@ class ScanResult:
             lines.append("Could not read: " + "; ".join(f"{name} ({why})" for name, why in self.failed))
         return "\n".join(lines)
 
+    def _line(self, match: tuple[str, PositionSummary]) -> str:
+        company, position = match
+        marks = " | NEW" if position.url in self.new_urls else ""
+        if position.url in self.saved:
+            marks += f" | saved: {self.saved[position.url]}"
+        return f"{company} | {position.line()}{marks}"
+
 
 def _newest_first(matches: list[tuple[str, PositionSummary]]) -> list[tuple[str, PositionSummary]]:
     return sorted(matches, key=lambda match: match[1].updated, reverse=True)
-
-
-def _line(match: tuple[str, PositionSummary]) -> str:
-    company, position = match
-    return f"{company} | {position.line()}"
 
 
 def _read_board(company: Company) -> CompanyPositions:
@@ -291,12 +306,15 @@ def _read_board(company: Company) -> CompanyPositions:
     return result
 
 
-def scan(level: str = "any", title_words: list[str] | None = None) -> ScanResult:
+def scan(level: str = "any", title_words: list[str] | None = None, only_new: bool = False) -> ScanResult:
     """Read every company's board (a few at a time) and keep the positions that fit."""
     if level not in LEVELS:
         raise CompanyListError(f"level must be one of: {', '.join(LEVELS)}.")
     companies = all_companies()
-    result = ScanResult(level=level, title_words=title_words, companies=len(companies))
+    result = ScanResult(level=level, title_words=title_words, companies=len(companies), only_new=only_new)
+    # Every technical position read, at any level: remembered, so that a later
+    # scan (at any level) can tell which positions are new.
+    seen: list[tuple[str, str, str]] = []
     with ThreadPoolExecutor(max_workers=config.SCAN_MAX_WORKERS) as pool:
         futures = [(company, pool.submit(_read_board, company)) for company in companies]
         for company, future in futures:
@@ -307,9 +325,21 @@ def scan(level: str = "any", title_words: list[str] | None = None) -> ScanResult
                 result.failed.append((company.name, str(error)))
                 continue
             for position in board.wanted():
+                if is_technical(position):
+                    seen.append((company.name, position.title, position.url))
                 if fits(position, level, title_words):
                     result.matches.append((company.name, position))
                 elif title_words and fits(position, level):
                     result.others.append((company.name, position))
-    logger.info("Scan: %d companies, %d matches", result.companies, len(result.matches))
+
+    result.new_urls, result.first_scan = database.record_seen(seen)
+    if only_new:
+        result.matches = [m for m in result.matches if m[1].url in result.new_urls]
+        result.others = [o for o in result.others if o[1].url in result.new_urls]
+    result.saved = database.saved_statuses(
+        [(name, position.title, position.url) for name, position in [*result.matches, *result.others]]
+    )
+    logger.info(
+        "Scan: %d companies, %d matches, %d new", result.companies, len(result.matches), len(result.new_urls)
+    )
     return result

@@ -2,7 +2,7 @@
 
 There are two kinds of tools:
 - Client tools (read_cv, read_job_posting, analyze_match, the company-list
-  tools...) run here, on this computer. Claude can
+  and job-tracker tools...) run here, on this computer. Claude can
   only *ask* for one (a `tool_use` block); the agent loop then calls
   `execute_tool`, which runs the matching Python function.
 - Server tools (web_search, web_fetch) run on Anthropic's servers. The program
@@ -24,7 +24,7 @@ from pydantic import ValidationError
 from pypdf import PdfReader
 from pypdf.errors import PdfReadError
 
-from job_agent import companies, config, job_boards, matching
+from job_agent import companies, config, database, job_boards, matching
 
 logger = logging.getLogger(__name__)
 
@@ -129,19 +129,43 @@ def _read_pdf_text(path: Path) -> str:
         raise ToolError(f"Could not read the PDF {display_path(path)}: {error}") from error
 
 
-def analyze_match(job_title: str, company: str, job_description: str, ctx: ToolContext) -> str:
+def analyze_match(
+    job_title: str,
+    company: str,
+    ctx: ToolContext,
+    job_description: str | None = None,
+    url: str | None = None,
+    job_id: int | None = None,
+) -> str:
     """Compare one job with the CV and return the analysis as JSON text.
 
     The model checks each requirement of the job against the CV, and the code
     computes the score from those checks. The CV is read from the file here,
     never taken from Claude, so the analysis is based only on what the CV
     really says. See matching.py.
+
+    For a saved job, job_id is enough: the text comes from the database, so
+    Claude does not have to copy the whole posting (output tokens cost money).
+    Every analysis is saved, and the job tracker shows the latest score.
     """
-    for name, value in (("job_title", job_title), ("company", company),
-                        ("job_description", job_description)):
+    for name, value in (("job_title", job_title), ("company", company)):
         if not isinstance(value, str):
             raise ToolError(f"{name} must be a string.")
-    if len(job_description.strip()) < 50:
+    if job_description is not None and not isinstance(job_description, str):
+        raise ToolError("job_description must be a string.")
+    if url is not None:
+        url = _check_url(url)
+    if job_id is not None:
+        job_id = _check_job_id(job_id)
+        job = _run(lambda: database.get_job(job_id))
+        job_description = job_description or job.description
+        url = url or job.url
+        if not job_description.strip():
+            raise ToolError(
+                f"No posting text is saved for job #{job.id}. Read the posting (read_job_posting "
+                "or web_fetch), or ask the user to paste it."
+            )
+    if job_description is None or len(job_description.strip()) < 50:
         raise ToolError(
             "The job description is empty or too short. Fetch the posting, "
             "or ask the user to paste its full text."
@@ -164,11 +188,17 @@ def analyze_match(job_title: str, company: str, job_description: str, ctx: ToolC
     if analysis is None:
         raise ToolError(f"The analysis stopped early (stop_reason: {response.stop_reason}).")
     report = matching.build_report(analysis)
+    report_json = report.model_dump_json(indent=2)
+    try:
+        database.save_analysis(job_title, company, job_description, report.score, report_json, url, job_id)
+    except database.TrackerError as error:
+        # The analysis was paid for: give it to Claude even if it could not be saved.
+        logger.warning("The analysis was not saved: %s", error)
     logger.info(
         "Match score: %d/10 for %s at %s (%s)", report.score, job_title, company,
         report.how_the_score_was_computed.split(". A required")[0],
     )
-    return report.model_dump_json(indent=2)
+    return report_json
 
 
 def read_job_posting(url: str) -> str:
@@ -187,11 +217,11 @@ def read_job_posting(url: str) -> str:
     return result.to_text()
 
 
-def _company_tool(function: Callable[[], str]) -> str:
-    """Run a company-list action, turning its expected errors into ToolError."""
+def _run[T](function: Callable[[], T]) -> T:
+    """Run a company-list or job-tracker action, turning its expected errors into ToolError."""
     try:
         return function()
-    except (job_boards.JobBoardError, companies.CompanyListError) as error:
+    except (job_boards.JobBoardError, companies.CompanyListError, database.TrackerError) as error:
         raise ToolError(str(error)) from error
 
 
@@ -203,7 +233,39 @@ def _check_text(value: object, label: str, max_length: int = 300) -> str:
     return value.strip()
 
 
-def scan_companies(level: str = "any", title_words: list[str] | None = None) -> str:
+def _optional_text(value: object, label: str, max_length: int) -> str:
+    if value is None:
+        return ""
+    if not isinstance(value, str):
+        raise ToolError(f"{label} must be a string.")
+    if len(value) > max_length:
+        raise ToolError(f"{label} is too long (at most {max_length:,} characters).")
+    return value.strip()
+
+
+def _check_url(value: object) -> str:
+    url = _check_text(value, "url", 500)
+    if not url.startswith(("https://", "http://")):
+        raise ToolError("url must be a full link that starts with https://.")
+    return url
+
+
+def _check_status(value: object) -> str:
+    if value not in database.STATUSES:
+        raise ToolError(f"status must be one of: {', '.join(database.STATUSES)}.")
+    return str(value)
+
+
+def _check_job_id(value: object) -> int:
+    # bool is a kind of int in Python, so without the second check True would pass as job 1.
+    if not isinstance(value, int) or isinstance(value, bool) or value < 1:
+        raise ToolError("job_id must be a job number from list_jobs (a whole number).")
+    return value
+
+
+def scan_companies(
+    level: str = "any", title_words: list[str] | None = None, only_new: bool = False
+) -> str:
     """Scan the job boards of the companies on both lists."""
     if level not in companies.LEVELS:
         raise ToolError(f"level must be one of: {', '.join(companies.LEVELS)}.")
@@ -211,7 +273,9 @@ def scan_companies(level: str = "any", title_words: list[str] | None = None) -> 
         if not isinstance(title_words, list) or not 1 <= len(title_words) <= 20:
             raise ToolError("title_words must be a list of 1 to 20 words.")
         title_words = [_check_text(word, "Each title word", 40) for word in title_words]
-    return _company_tool(lambda: companies.scan(level, title_words).to_text())
+    if not isinstance(only_new, bool):
+        raise ToolError("only_new must be true or false.")
+    return _run(lambda: companies.scan(level, title_words, only_new).to_text())
 
 
 def find_company(name: str, url: str | None = None) -> str:
@@ -236,7 +300,7 @@ def find_company(name: str, url: str | None = None) -> str:
             "tell the user the company probably uses another hiring system."
         )
 
-    return _company_tool(find)
+    return _run(find)
 
 
 def add_company(board_url: str) -> str:
@@ -250,7 +314,7 @@ def add_company(board_url: str) -> str:
         logger.info("Added company %s (%s)", company.name, company.board_url)
         return f"Added {company.name} ({company.source}) to the user's company list."
 
-    return _company_tool(add)
+    return _run(add)
 
 
 def remove_company(name: str) -> str:
@@ -262,12 +326,104 @@ def remove_company(name: str) -> str:
         logger.info("Removed company %s", company.name)
         return f"Removed {company.name} from the user's company list."
 
-    return _company_tool(remove)
+    return _run(remove)
 
 
 def list_companies() -> str:
     """Show both company lists."""
-    return _company_tool(companies.describe_lists)
+    return _run(companies.describe_lists)
+
+
+def _read_posting_text(url: str) -> tuple[str, str]:
+    """(text, location) of an open Comeet or Greenhouse posting, read for free.
+
+    Returns ("", "") for other sites, a closed posting or a failed read: the job
+    is then saved without its text, which is fine for tracking it.
+    """
+    try:
+        posting = job_boards.read_posting(url)
+    except job_boards.JobBoardError as error:
+        logger.info("The posting text was not read: %s", error)
+        return "", ""
+    if not isinstance(posting, job_boards.JobPosting) or not posting.is_open:
+        return "", ""
+    text = "\n\n".join(f"{heading}:\n{body}" for heading, body in posting.sections if body)
+    return text, posting.location
+
+
+def save_job(
+    title: str,
+    company: str,
+    url: str | None = None,
+    location: str | None = None,
+    description: str | None = None,
+    notes: str | None = None,
+    status: str | None = None,
+) -> str:
+    """Save a job in the user's job tracker, or update a saved one (only when the user asks)."""
+    title = _check_text(title, "title", 200)
+    company = _check_text(company, "company", 100)
+    url = _check_url(url) if url is not None else None
+    location = _optional_text(location, "location", 100)
+    notes = _optional_text(notes, "notes", 1000)
+    description = _optional_text(description, "description", config.MAX_JOB_DESCRIPTION_CHARS)
+    if status is not None:
+        status = _check_status(status)
+    read_from_board = False
+    if url and not description:
+        # The program reads the text itself, for free, instead of Claude copying it.
+        description, board_location = _read_posting_text(url)
+        location = location or board_location
+        read_from_board = bool(description)
+
+    def save() -> str:
+        result = database.save_job(title, company, url, location, description, notes, status)
+        job = result.job
+        logger.info("Saved job #%d: %s at %s (%s)", job.id, job.title, job.company, job.status)
+        if result.created:
+            message = f"Saved job #{job.id}: {job.title} at {job.company} (status: {job.status})."
+        elif result.changes:
+            message = (
+                f"This job was already saved as #{job.id}. Updated: {', '.join(result.changes)} "
+                f"(status: {job.status})."
+            )
+        else:
+            message = f"This job was already saved as #{job.id} (status: {job.status}). Nothing changed."
+        if not job.description:
+            return message + (
+                " No posting text is saved: that is fine for tracking, but ranking the job or "
+                "writing a cover letter for it needs the text."
+            )
+        from_board = read_from_board and (result.created or "posting text" in result.changes)
+        return message + " Its posting text is saved" + (" (read from the job board)." if from_board else ".")
+
+    return _run(save)
+
+
+def list_jobs(status: str | None = None, company: str | None = None) -> str:
+    """Show the saved jobs, optionally only one status or one company."""
+    if status is not None:
+        status = _check_status(status)
+    if company is not None:
+        company = _check_text(company, "company", 100)
+    return _run(lambda: database.describe_jobs(status, company))
+
+
+def update_status(job_id: int, status: str, note: str | None = None) -> str:
+    """Change a saved job's status (only when the user says what happened)."""
+    job_id = _check_job_id(job_id)
+    status = _check_status(status)
+    note = _optional_text(note, "note", 500)
+
+    def update() -> str:
+        job, old_status = database.update_status(job_id, status, note)
+        logger.info("Job #%d: %s -> %s", job.id, old_status, status)
+        added = " The note was added." if note else ""
+        if old_status == status:
+            return f"Job #{job.id} ({job.title} at {job.company}) already has status {status}.{added}"
+        return f"Job #{job.id} ({job.title} at {job.company}): {old_status} -> {status}.{added}"
+
+    return _run(update)
 
 
 # --- What Claude sees ------------------------------------------------------
@@ -296,7 +452,9 @@ CLIENT_TOOLS: list[ToolParam] = [
             "evidence, and what to emphasize. The tool reads the CV by itself, "
             "so there is no need to call read_cv before it. "
             "Use it when the user wants to know whether a job fits them. Pass the "
-            "FULL job description, exactly as fetched or pasted - do not summarize it."
+            "FULL job description, exactly as fetched or pasted - do not summarize it. "
+            "For a job saved in the tracker with its text, pass job_id instead of the "
+            "description. Each result is saved, and the tracker shows the score."
         ),
         "input_schema": {
             "type": "object",
@@ -305,10 +463,15 @@ CLIENT_TOOLS: list[ToolParam] = [
                 "company": {"type": "string", "description": "The company name, or 'unknown'."},
                 "job_description": {
                     "type": "string",
-                    "description": "The full text of the job posting.",
+                    "description": "The full text of the job posting. Not needed with job_id.",
+                },
+                "url": {"type": "string", "description": "Optional: the posting's link, if it has one."},
+                "job_id": {
+                    "type": "integer",
+                    "description": "Optional: the number of a saved job (from list_jobs). Its saved text is used.",
                 },
             },
-            "required": ["job_title", "company", "job_description"],
+            "required": ["job_title", "company"],
         },
     },
     {
@@ -360,6 +523,13 @@ CLIENT_TOOLS: list[ToolParam] = [
                         "Optional: keep only positions with one of these words in the title. "
                         "Use broad role areas, e.g. [\"backend\", \"data\", \"security\"], "
                         "never languages or tools: titles rarely name them."
+                    ),
+                },
+                "only_new": {
+                    "type": "boolean",
+                    "description": (
+                        "Optional: true to keep only positions that no earlier scan saw (new "
+                        "on the boards). Default: false."
                     ),
                 },
             },
@@ -416,6 +586,79 @@ CLIENT_TOOLS: list[ToolParam] = [
         "description": "Show the companies on the default list and on the user's list.",
         "input_schema": {"type": "object", "properties": {}},
     },
+    {
+        "name": "save_job",
+        "description": (
+            "Save a job in the user's job tracker, or update a saved one. Use it only when the "
+            "user asks to save or track a job. Any job can be saved: one you found, one the user "
+            "pasted, or only a title and a company the user named, without a link or text (e.g. "
+            "a job they applied to elsewhere). For a Comeet or Greenhouse link the program reads "
+            "the posting text by itself; pass description only when the user pasted the text. "
+            "Pass status only from what the user said."
+        ),
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "title": {"type": "string", "description": "The job title."},
+                "company": {"type": "string", "description": "The company name."},
+                "url": {"type": "string", "description": "Optional: the posting's link."},
+                "location": {"type": "string", "description": "Optional: where the job is."},
+                "description": {
+                    "type": "string",
+                    "description": "Optional: the full posting text the user pasted, exactly as pasted.",
+                },
+                "notes": {
+                    "type": "string",
+                    "description": "Optional: a short note from the user, e.g. who referred them.",
+                },
+                "status": {
+                    "type": "string",
+                    "enum": list(database.STATUSES),
+                    "description": "Optional: the status the user said, e.g. applied. New jobs start as interesting.",
+                },
+            },
+            "required": ["title", "company"],
+        },
+    },
+    {
+        "name": "list_jobs",
+        "description": (
+            "Show the jobs in the user's job tracker: number, title, company, status, match "
+            "score (if analyzed), link, status history and notes. Optionally only one status or "
+            "one company."
+        ),
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "status": {
+                    "type": "string",
+                    "enum": list(database.STATUSES),
+                    "description": "Optional: only jobs with this status.",
+                },
+                "company": {
+                    "type": "string",
+                    "description": "Optional: only jobs at companies whose name contains this.",
+                },
+            },
+        },
+    },
+    {
+        "name": "update_status",
+        "description": (
+            "Change the status of a saved job: interesting, applied, interview, rejected or "
+            "offer. Use it only when the user says what happened (e.g. 'I got an interview'). "
+            "Needs the job's number from list_jobs or save_job."
+        ),
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "job_id": {"type": "integer", "description": "The job's number (#) from list_jobs."},
+                "status": {"type": "string", "enum": list(database.STATUSES)},
+                "note": {"type": "string", "description": "Optional: a short note, e.g. the interview date."},
+            },
+            "required": ["job_id", "status"],
+        },
+    },
 ]
 
 # Server tools: Anthropic runs them. "allowed_callers": ["direct"] turns off
@@ -461,6 +704,9 @@ TOOL_FUNCTIONS: dict[str, Callable[..., str]] = {
     "add_company": add_company,
     "remove_company": remove_company,
     "list_companies": list_companies,
+    "save_job": save_job,
+    "list_jobs": list_jobs,
+    "update_status": update_status,
 }
 
 

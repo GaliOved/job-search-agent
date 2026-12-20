@@ -144,8 +144,14 @@ CV_PATH = PROJECT_ROOT / os.getenv("CV_PATH", "private/my_cv.pdf")
 # Each agent step is logged here. private/ is ignored by git.
 LOG_PATH = PROJECT_ROOT / "private" / "agent.log"
 
-# Companies the user added by name (see companies.py). Private, like the CV.
-USER_COMPANIES_PATH = PROJECT_ROOT / "private" / "companies.json"
+# The private SQLite database (database.py): the job tracker, match analyses,
+# positions seen in scans and the user's company list. For demos with the fake
+# CVs, use another file, e.g. DB_PATH=private/demo.db, to keep the real one clean.
+DB_PATH = PROJECT_ROOT / os.getenv("DB_PATH", "private/job_search.db")
+
+# Before the database, the user's company list was this file. If it exists, it
+# is moved into the database once (and kept as companies.json.bak).
+OLD_USER_COMPANIES_PATH = PROJECT_ROOT / "private" / "companies.json"
 
 # --- Company scan (companies.py) -------------------------------------------
 
@@ -188,6 +194,12 @@ SENIOR_LEVEL_WORDS = (
 )
 SCAN_MAX_WORKERS = 4  # job boards read at the same time
 SCAN_MAX_LISTED = 40  # positions listed in one scan result
+# A scan marks a position NEW if no earlier scan saw it, for this many days.
+NEW_POSITION_DAYS = 7
+
+# --- Job tracker (database.py) ---------------------------------------------
+
+MAX_JOB_DESCRIPTION_CHARS = 50_000  # the longest posting text save_job keeps
 
 
 def get_api_key() -> str:
