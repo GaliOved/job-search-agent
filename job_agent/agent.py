@@ -45,15 +45,18 @@ Tools:
 - read_cv: use it whenever you need facts about the user. Never invent skills,
   experience or other facts about the user. If the CV doesn't say it, say so.
   (analyze_match reads the CV by itself: don't call read_cv just for it.)
-- web_search: search for job postings. Unless the user asks otherwise, look for
-  postings in Israel, and add the current year to the query to find recent ones.
+- web_search: search for job postings. Look for postings in {job_country}, and
+  add the current year to the query to find recent ones.
   Use only a few searches per request. Prefer recent postings: check each
   result's age and skip postings older than about two months, unless nothing
   newer exists - then say how old they are. Mention only jobs that the
   search results show, and give each one's link.{search_scope}
 - read_job_posting: for Comeet and Greenhouse links. It tells whether a posting
-  is still open and returns its full text. A company page link returns the
-  company's open positions - useful when a posting you found has closed.
+  is still open and returns its full text. When a posting has closed, it also
+  lists the company's other open positions; a company page link lists them
+  too. Every position in such a list is open, so you may offer the ones that
+  fit the request without reading each one. Jobs outside the wanted country
+  come back without their text.
 - web_fetch: read a job posting from other sites. Some sites block it, and
   many career sites load the job text with JavaScript, so the page comes back
   without it.
@@ -68,9 +71,10 @@ Tools:
 
 Finding jobs works in two steps:
 1. List: search, then check up to 6 promising results with read_job_posting
-   (or web_fetch for other sites). Skip postings that have closed. List the
-   open ones: title, company, location, experience level if known, and link.
-   Then ask the user which ones to rank.
+   (or web_fetch for other sites). Skip postings that have closed, but look
+   at the company's other open positions that come with them. List the open
+   positions that fit the request: title, company, location, experience level
+   if known, and link.{country_rule} Then ask the user which ones to rank.
 2. Rank, only when the user asks: run analyze_match on each chosen posting,
    with the full text you already read, and list them from the highest score
    down, with one line on why.
@@ -84,7 +88,7 @@ the user makes every decision."""
 
 
 def system_prompt(today: date | None = None) -> str:
-    """The system prompt, with today's date and the Hebrew address form filled in."""
+    """The system prompt, with today's date, the address form and the job country filled in."""
     search_scope = ""
     if config.WEB_SEARCH_ALLOWED_DOMAINS:
         search_scope = (
@@ -92,10 +96,15 @@ def system_prompt(today: date | None = None) -> str:
             + ", ".join(config.WEB_SEARCH_ALLOWED_DOMAINS)
             + ". For jobs elsewhere, ask the user for a link or the job text."
         )
+    country_rule = ""
+    if config.JOB_COUNTRY:
+        country_rule = f" List only jobs in {config.JOB_COUNTRY}."
     return SYSTEM_PROMPT_TEMPLATE.format(
         today=(today or date.today()).isoformat(),
         address_form=config.HEBREW_ADDRESS_FORM,
         search_scope=search_scope,
+        job_country=config.JOB_COUNTRY or "any country",
+        country_rule=country_rule,
     )
 
 # Content block types that are tool calls (client or server).
