@@ -140,11 +140,22 @@ def level_fits(position: PositionSummary, level: str) -> bool:
     return {"any": True, "entry": entry, "senior": senior, "mid": not entry and not senior}[level]
 
 
+def has_title_word(title: str, words: list[str]) -> bool:
+    """Like has_word, but "backend" also finds "Back-End" (and "full-stack" finds "Fullstack").
+
+    The title is checked twice: as it is, and without hyphens. Not only without
+    them: "AI-Security" without its hyphen is "AISecurity", where "security" is
+    no longer a whole word.
+    """
+    without = [word.replace("-", "") for word in words]
+    return has_word(title, words) or has_word(title.replace("-", ""), without)
+
+
 def fits(position: PositionSummary, level: str = "any", title_words: list[str] | None = None) -> bool:
     return (
         is_technical(position)
         and level_fits(position, level)
-        and (not title_words or has_word(position.title, title_words))
+        and (not title_words or has_title_word(position.title, title_words))
     )
 
 

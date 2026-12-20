@@ -211,6 +211,17 @@ def test_levels(title, experience_level, level):
         assert companies.level_fits(position(title, experience_level), each) is expected
 
 
+@pytest.mark.parametrize("title, words, expected", [
+    ("Senior Back-End Engineer", ["backend"], True),  # missed in a real run before this fix
+    ("Senior Backend Engineer", ["back-end"], True),
+    ("Full-Stack Developer", ["fullstack"], True),
+    ("AI-Security Researcher", ["security"], True),  # the hyphen still separates words too
+    ("Senior Backend Engineer", ["frontend"], False),
+])
+def test_title_words_ignore_hyphens(title, words, expected):
+    assert companies.fits(position(title), title_words=words) is expected
+
+
 def test_scan_keeps_technical_positions_in_israel_from_both_lists(web, lists):
     lists(Company("Similarweb", "Greenhouse", "https://job-boards.greenhouse.io/similarweb"))
     web.pages[f"{GH_API}/similarweb/jobs"] = (200, gh_jobs(
