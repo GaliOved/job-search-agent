@@ -380,13 +380,22 @@ def _comeet_other_positions(page: str, company: str, company_url: str) -> Compan
     return result if isinstance(result, CompanyPositions) else None
 
 
-def read_comeet(url: str) -> ReadResult:
-    """Comeet: /jobs/<company>/<company id> is a company page, plus /<slug>/<position id> a posting."""
-    parts = urlsplit(url)
-    path = [part for part in parts.path.split("/") if part]
+def _comeet_path(url: str) -> list[str]:
+    path = [part for part in urlsplit(url).path.split("/") if part]
     if len(path) < 3 or path[0] != "jobs":
         raise JobBoardError("This Comeet link is not a job posting or a company page.")
-    company_url = f"{parts.scheme}://{parts.netloc}/" + "/".join(path[:3])
+    return path
+
+
+def comeet_board_url(url: str) -> str:
+    """The company page of a Comeet posting or company link."""
+    return "https://www.comeet.com/" + "/".join(_comeet_path(url)[:3])
+
+
+def read_comeet(url: str) -> ReadResult:
+    """Comeet: /jobs/<company>/<company id> is a company page, plus /<slug>/<position id> a posting."""
+    path = _comeet_path(url)
+    company_url = comeet_board_url(url)
     page = _get(url)
     if page is None:
         return JobPosting("Comeet", url, is_open=False)
@@ -431,14 +440,31 @@ def read_comeet(url: str) -> ReadResult:
 GREENHOUSE_API = "https://boards-api.greenhouse.io/v1/boards"
 
 
-def read_greenhouse(url: str) -> ReadResult:
-    """Greenhouse: /<board> is a company page, /<board>/jobs/<id> a posting. Read via the public API."""
-    parts = urlsplit(url)
-    match = re.fullmatch(r"/([\w.-]+)(?:/jobs/(\d+))?/?", parts.path)
+def _greenhouse_parts(url: str) -> tuple[str, str | None]:
+    """(board name, job id or None) from a Greenhouse link."""
+    match = re.fullmatch(r"/([\w.-]+)(?:/jobs/(\d+))?/?", urlsplit(url).path)
     if match is None:
         raise JobBoardError("This Greenhouse link is not a job posting or a company job board.")
     board, job_id = match.groups()
-    board_url = f"{parts.scheme}://{parts.netloc}/{board}"
+    return board, job_id
+
+
+def greenhouse_board_url(url: str) -> str:
+    """The company job board of a Greenhouse posting or board link."""
+    return f"https://job-boards.greenhouse.io/{_greenhouse_parts(url)[0]}"
+
+
+def find_greenhouse_board(board: str) -> CompanyPositions | None:
+    """A Greenhouse company's open positions by board name, or None if there is no such board."""
+    if not re.fullmatch(r"[\w.-]+", board):
+        return None
+    return _greenhouse_board_or_none(board, f"https://job-boards.greenhouse.io/{board}")
+
+
+def read_greenhouse(url: str) -> ReadResult:
+    """Greenhouse: /<board> is a company page, /<board>/jobs/<id> a posting. Read via the public API."""
+    board, job_id = _greenhouse_parts(url)
+    board_url = greenhouse_board_url(url)
 
     if not job_id:
         return _greenhouse_board(board, url)
@@ -470,10 +496,20 @@ def read_greenhouse(url: str) -> ReadResult:
 
 def _greenhouse_board(board: str, url: str) -> CompanyPositions:
     """A Greenhouse company's open positions, from the public API."""
+    result = _greenhouse_board_or_none(board, url)
+    if result is None:
+        raise JobBoardError(f"There is no Greenhouse job board named '{board}'.")
+    return result
+
+
+def _greenhouse_board_or_none(board: str, url: str) -> CompanyPositions | None:
     body = _get(f"{GREENHOUSE_API}/{board}/jobs")
     if body is None:
-        raise JobBoardError(f"There is no Greenhouse job board named '{board}'.")
-    jobs = json.loads(body).get("jobs") or []
+        return None
+    try:
+        jobs = json.loads(body).get("jobs") or []
+    except (json.JSONDecodeError, AttributeError) as error:
+        raise JobBoardError(f"Greenhouse sent an answer that could not be read for '{board}'.") from error
     positions = []
     for job in jobs:
         location = (job.get("location") or {}).get("name") or ""
@@ -502,11 +538,17 @@ class Adapter(NamedTuple):
     name: str
     hosts: frozenset[str]
     read: Callable[[str], ReadResult]
+    board_url: Callable[[str], str]  # posting or company link -> company page link
 
 
 ADAPTERS = [
-    Adapter("Comeet", frozenset({"www.comeet.com", "comeet.com"}), read_comeet),
-    Adapter("Greenhouse", frozenset({"job-boards.greenhouse.io", "boards.greenhouse.io"}), read_greenhouse),
+    Adapter("Comeet", frozenset({"www.comeet.com", "comeet.com"}), read_comeet, comeet_board_url),
+    Adapter(
+        "Greenhouse",
+        frozenset({"job-boards.greenhouse.io", "boards.greenhouse.io"}),
+        read_greenhouse,
+        greenhouse_board_url,
+    ),
 ]
 
 
@@ -514,16 +556,25 @@ def supported_sites() -> str:
     return " and ".join(adapter.name for adapter in ADAPTERS)
 
 
-def read_posting(url: str) -> ReadResult:
-    """Read a posting or a company page from a supported job board."""
+def _adapter_for(url: str) -> Adapter:
     parts = urlsplit(url)
     if parts.scheme != "https":
         raise JobBoardError("The link must start with https://.")
     host = parts.netloc.lower()
     for adapter in ADAPTERS:
         if host in adapter.hosts:
-            return adapter.read(url)
+            return adapter
     raise JobBoardError(
         f"This tool reads only {supported_sites()} links. For other sites, use web_fetch "
         "or ask the user to paste the job text."
     )
+
+
+def read_posting(url: str) -> ReadResult:
+    """Read a posting or a company page from a supported job board."""
+    return _adapter_for(url).read(url)
+
+
+def company_board_url(url: str) -> str:
+    """The company page (its list of open positions) for a posting or company link."""
+    return _adapter_for(url).board_url(url)
