@@ -1,7 +1,8 @@
 """The agent's tools: what Claude may ask for.
 
 There are two kinds of tools:
-- Client tools (read_cv, analyze_match) run here, on this computer. Claude can
+- Client tools (read_cv, read_job_posting, analyze_match) run here, on this
+  computer. Claude can
   only *ask* for one (a `tool_use` block); the agent loop then calls
   `execute_tool`, which runs the matching Python function.
 - Server tools (web_search, web_fetch) run on Anthropic's servers. The program
@@ -23,7 +24,7 @@ from pydantic import ValidationError
 from pypdf import PdfReader
 from pypdf.errors import PdfReadError
 
-from job_agent import config, matching
+from job_agent import config, job_boards, matching
 
 logger = logging.getLogger(__name__)
 
@@ -170,6 +171,22 @@ def analyze_match(job_title: str, company: str, job_description: str, ctx: ToolC
     return report.model_dump_json(indent=2)
 
 
+def read_job_posting(url: str) -> str:
+    """Read one posting (or a company's open positions) from a supported job board.
+
+    Says whether the posting is still open, and returns its full text. See
+    job_boards.py for how each site is read.
+    """
+    if not isinstance(url, str):
+        raise ToolError("url must be a string.")
+    try:
+        result = job_boards.read_posting(url.strip())
+    except job_boards.JobBoardError as error:
+        raise ToolError(str(error)) from error
+    logger.info("Read %s", result.summary())
+    return result.to_text()
+
+
 # --- What Claude sees ------------------------------------------------------
 
 # Each client tool is described by a name, a description (Claude reads it to
@@ -211,6 +228,27 @@ CLIENT_TOOLS: list[ToolParam] = [
             "required": ["job_title", "company", "job_description"],
         },
     },
+    {
+        "name": "read_job_posting",
+        "description": (
+            "Read a job posting from Comeet (comeet.com/jobs/...) or Greenhouse "
+            "(job-boards.greenhouse.io/... or boards.greenhouse.io/...). Says whether the "
+            "posting is still open and returns its full text. A link to a company page "
+            "returns the company's list of open positions instead. Use it for these "
+            "sites instead of web_fetch, which cannot read Comeet pages. For other sites, "
+            "use web_fetch."
+        ),
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "url": {
+                    "type": "string",
+                    "description": "The link, exactly as it appeared in the search results or the chat.",
+                },
+            },
+            "required": ["url"],
+        },
+    },
 ]
 
 # Server tools: Anthropic runs them. "allowed_callers": ["direct"] turns off
@@ -250,6 +288,7 @@ TOOLS: list[ToolUnionParam] = [*CLIENT_TOOLS, *SERVER_TOOLS]
 TOOL_FUNCTIONS: dict[str, Callable[..., str]] = {
     "read_cv": read_cv,
     "analyze_match": analyze_match,
+    "read_job_posting": read_job_posting,
 }
 
 

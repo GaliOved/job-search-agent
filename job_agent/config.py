@@ -112,6 +112,17 @@ PRICES_PER_MILLION_TOKENS = {
 # See https://platform.claude.com/docs/en/agents-and-tools/tool-use/web-search-tool
 WEB_SEARCH_PRICE_USD = 0.01
 
+# --- Job boards (the read_job_posting tool, see job_boards.py) -------------
+
+# Sent with every request to a job board, so the site knows what is reading it.
+JOB_BOARD_USER_AGENT = "job-search-agent/0.1 (personal job-search assistant)"
+JOB_BOARD_TIMEOUT_SECONDS = 20
+JOB_BOARD_MAX_PAGE_BYTES = 5_000_000  # a Comeet page is about 200 KB
+JOB_BOARD_MAX_LISTED_POSITIONS = 40  # in a company's list of open positions
+
+# Positions in this country are listed first.
+HOME_COUNTRY = "Israel"
+
 # --- Paths ---------------------------------------------------------------
 
 # Relative paths are resolved from the project root.
