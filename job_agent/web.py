@@ -2,6 +2,7 @@
 
 Run from the project root:
     streamlit run app.py
+    streamlit run app.py -- --demo     # demo mode: a recorded conversation (demo.py)
 
 Streamlit runs the whole script again, from the top, after every click or
 message. So what must survive between runs (the conversation, the last scan,
@@ -24,6 +25,7 @@ be put on the internet as it is.
 
 import logging
 import re
+import sys
 import threading
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
@@ -31,7 +33,7 @@ from contextlib import contextmanager
 import anthropic
 import streamlit as st
 
-from job_agent import companies, config, database, tools
+from job_agent import companies, config, database, demo, tools
 from job_agent.agent import AgentResult, run_agent
 from job_agent.cli import describe_api_error, usage_line
 from job_agent.companies import CompanyListError
@@ -134,6 +136,19 @@ def get_client() -> anthropic.Anthropic:
     return anthropic.Anthropic(api_key=config.get_api_key())
 
 
+def demo_mode() -> bool:
+    """`streamlit run app.py -- --demo`: Streamlit passes what follows "--" to the script."""
+    return "--demo" in sys.argv[1:]
+
+
+@st.cache_resource
+def _demo_recording() -> dict:
+    """Read the recording once, and from then on read job boards only from it."""
+    recording = demo.load_recording()
+    demo.use_recorded_boards(recording)
+    return recording
+
+
 def show_chat_item(index: int, item: dict) -> None:
     with st.chat_message(item["role"]):
         text = item.get("text") or ""
@@ -172,12 +187,17 @@ def _answer(client: anthropic.Anthropic, prompt: str) -> None:
                 # run_agent already removed this request from the history.
                 result = None
                 notice = describe_api_error(error)
+            except demo.DemoError as error:
+                result = None
+                notice = f"Demo: {error}"
 
     if result is None:
         state.chat.append({"role": "assistant", "notice": notice, "error": True, "steps": collector.steps})
     else:
         if result.cost_usd is None:
             cost_text = "cost unknown for this model"
+        elif "demo" in state:
+            cost_text = f"the recording cost ~${result.cost_usd:.6f}; this replay is free"
         else:
             state.session_cost += result.cost_usd
             cost_text = f"~${result.cost_usd:.6f} (session total ~${state.session_cost:.6f})"
@@ -198,8 +218,17 @@ def chat_page() -> None:
         "Ask in Hebrew or English, for example: find junior jobs, find jobs that fit my CV, "
         "save this job, I got an interview. You can paste a whole job posting too."
     )
+    if "demo" in st.session_state:
+        st.info(
+            "**Demo mode.** A recorded conversation is replayed, with the fake CV in sample_data/. "
+            "The agent loop, the tools and a temporary database run for real; Claude's answers and "
+            "the job boards come from the recording. No API key is needed, and nothing is spent."
+        )
     for index, item in enumerate(st.session_state.chat):
         show_chat_item(index, item)
+    if "demo" in st.session_state:
+        _demo_question(st.session_state.demo)
+        return
     try:
         client = get_client()
     except config.ConfigError as error:
@@ -208,6 +237,20 @@ def chat_page() -> None:
         return
     if prompt := st.chat_input("Ask about jobs, or paste a job posting"):
         _answer(client, prompt)
+
+
+def _demo_question(show: demo.Demo) -> None:
+    """In demo mode the next recorded question is a button: the recording answers only those."""
+    question = show.next_question()
+    if question is None:
+        st.success(
+            "The demo is over. The saved job is on the Job tracker page. "
+            "Press New conversation to watch it again."
+        )
+    elif st.button(f"Ask: {question}", key="demo_next", type="primary"):
+        show.take_question()
+        _answer(show.client, question)
+    st.chat_input("Demo mode: use the button above", disabled=True)
 
 
 # --- Job tracker ---------------------------------------------------------------------
@@ -470,12 +513,17 @@ def _sidebar() -> str:
         st.title("Job search agent")
         page = st.radio("Page", PAGES, key="page", label_visibility="collapsed")
         st.divider()
+        if "demo" in state:
+            st.caption("Demo mode: no API key, nothing is spent.")
         st.caption(f"Model: {config.MODEL}")
         st.caption(f"CV: {display_path(config.CV_PATH)}")
-        st.caption(f"Database: {display_path(config.DB_PATH)}")
+        database_name = "a temporary demo database" if "demo" in state else display_path(config.DB_PATH)
+        st.caption(f"Database: {database_name}")
         st.caption(f"Spent in this session: {money(state.session_cost)}")
         if st.button("New conversation", key="new_conversation"):
             state.messages, state.chat = [], []
+            if "demo" in state:
+                state.demo.restart()  # from the first question, with an empty database
             st.rerun()
         st.caption("The agent only suggests. It never applies for jobs or sends messages.")
     return page
@@ -484,8 +532,14 @@ def _sidebar() -> str:
 def main() -> None:
     st.set_page_config(page_title="Job search agent", page_icon=":briefcase:", layout="wide")
     st.markdown(CSS, unsafe_allow_html=True)
-    setup_logging(console=False)  # the log file only; the app shows the steps itself
     state = st.session_state
+    if demo_mode() and "demo" not in state:
+        try:
+            state.demo = demo.Demo(_demo_recording())  # before the log starts: it moves the log too
+        except demo.DemoError as error:
+            st.error(str(error))
+            st.stop()
+    setup_logging(console=False)  # the log file only; the app shows the steps itself
     state.setdefault("messages", [])  # the conversation as the API sees it
     state.setdefault("chat", [])  # what the chat page shows: texts, steps, usage
     state.setdefault("session_cost", 0.0)

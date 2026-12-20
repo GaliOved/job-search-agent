@@ -64,7 +64,7 @@ def chat(monkeypatch):
             return agent_result or AgentResult(text="Found 2 jobs.", api_calls=1, cost_usd=0.0005)
 
         monkeypatch.setattr(cli, "run_agent", fake_agent)
-        cli.main()
+        cli.main([])
         return asked
 
     return run
@@ -145,7 +145,7 @@ def test_ctrl_c_and_ctrl_d_quit_cleanly(chat, capsys, monkeypatch):
             raise quit_key
 
         monkeypatch.setattr("builtins.input", press)
-        cli.main()
+        cli.main([])
         assert capsys.readouterr().out.rstrip().endswith("Bye!")
 
 

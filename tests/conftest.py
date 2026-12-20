@@ -14,6 +14,7 @@ def private_db(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "DB_PATH", tmp_path / "private" / "test.db")
     monkeypatch.setattr(config, "OLD_USER_COMPANIES_PATH", tmp_path / "private" / "companies.json")
     monkeypatch.setattr(config, "LOG_PATH", tmp_path / "private" / "agent.log")
+    monkeypatch.setattr(config, "CV_PATH", config.CV_PATH)  # demo mode changes it: put it back after
 
 
 @pytest.fixture(autouse=True)

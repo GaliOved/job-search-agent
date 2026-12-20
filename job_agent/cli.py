@@ -9,12 +9,13 @@ all of it with every request. The agent loop (agent.py) adds Claude's tool
 calls and their results to the same list.
 """
 
+import argparse
 from collections.abc import Callable
 
 import anthropic
 from anthropic.types import MessageParam
 
-from job_agent import config, database
+from job_agent import config, database, demo
 from job_agent.agent import AgentResult, run_agent
 from job_agent.logs import setup_logging
 from job_agent.tools import display_path
@@ -26,6 +27,14 @@ HELP_TEXT = (
     "/jobs [status] - show your saved jobs (no API call), "
     "/reset - start a new conversation, /stats - show usage so far, "
     "/help - show this, /exit - quit"
+)
+
+DEMO_TEXT = (
+    "Demo mode: a recorded conversation is replayed, with the fake CV in sample_data/. "
+    "The agent loop, the tools and a temporary database run for real; Claude's answers "
+    "and the job boards come from the recording. No API key, nothing is spent.\n"
+    "Press Enter to ask each recorded question. Commands like /jobs work too; "
+    "/reset starts the demo again."
 )
 
 
@@ -107,17 +116,25 @@ def usage_line(result: AgentResult, cost_text: str) -> str:
     return f"[{', '.join(parts)} | {tokens} | {cost_text}]"
 
 
-def run_chat() -> None:
+def run_chat(demo_mode: bool = False) -> None:
     """Run the chat loop until the user types /exit."""
-    try:
-        api_key = config.get_api_key()
-    except config.ConfigError as error:
-        print(f"[config error] {error}")
-        raise SystemExit(1)
-
-    # The SDK already retries temporary failures (rate limits, server errors)
-    # a couple of times before it raises an exception.
-    client = anthropic.Anthropic(api_key=api_key)
+    show = None  # the demo, in demo mode
+    if demo_mode:
+        try:
+            show = demo.start()
+        except demo.DemoError as error:
+            print(f"[demo] {error}")
+            raise SystemExit(1)
+        client = show.client
+    else:
+        try:
+            api_key = config.get_api_key()
+        except config.ConfigError as error:
+            print(f"[config error] {error}")
+            raise SystemExit(1)
+        # The SDK already retries temporary failures (rate limits, server errors)
+        # a couple of times before it raises an exception.
+        client = anthropic.Anthropic(api_key=api_key)
     setup_logging()
     messages: list[MessageParam] = []
     # Money spent since the program started. /reset clears the conversation,
@@ -127,9 +144,15 @@ def run_chat() -> None:
     print(f"Job search agent - model: {config.MODEL} | CV: {display_path(config.CV_PATH)}")
     print(f"Each agent step is shown below and logged to {display_path(config.LOG_PATH)}")
     print(HELP_TEXT)
+    if show:
+        print(DEMO_TEXT)
 
     while True:
-        user_input = input("\nYou: ").strip()
+        question = show.next_question() if show else None
+        user_input = input(f"\nYou: {question}  (press Enter)" if question else "\nYou: ").strip()
+        from_demo = bool(question) and not user_input
+        if from_demo:
+            user_input = show.take_question()
 
         if not user_input:
             continue
@@ -148,7 +171,12 @@ def run_chat() -> None:
             continue
         if user_input == "/reset":
             messages = []
-            print("Started a new conversation. (The session cost keeps counting.)")
+            if show:
+                show.restart()
+                client = show.client
+                print("Started the demo again, with an empty database.")
+            else:
+                print("Started a new conversation. (The session cost keeps counting.)")
             continue
         if user_input == "/stats":
             print(
@@ -157,17 +185,29 @@ def run_chat() -> None:
             )
             continue
 
+        if show and not from_demo:
+            if show.next_question():
+                print("The demo answers only its recorded questions: press Enter to ask the next one.")
+            else:
+                print("The demo is over. Type /jobs to see the tracker, /reset to watch it again, or /exit.")
+            continue
+
         try:
             result = run_agent(client, messages, user_input)
         except anthropic.APIError as error:
             # run_agent already removed this request from the history.
             print(f"[error] {describe_api_error(error)}")
             continue
+        except demo.DemoError as error:
+            print(f"[demo] {error}")
+            continue
 
         print_result(result)
 
         if result.cost_usd is None:
             cost_text = "cost unknown for this model"
+        elif show:
+            cost_text = f"the recording cost ~${result.cost_usd:.6f}; this replay is free"
         else:
             session_cost += result.cost_usd
             # 6 decimals: one cheap-model answer can cost less than $0.0001.
@@ -175,9 +215,14 @@ def run_chat() -> None:
         print(usage_line(result, cost_text))
 
 
-def main() -> None:
+def main(argv: list[str] | None = None) -> None:
+    parser = argparse.ArgumentParser(prog="python -m job_agent.cli", description="Chat with the job search agent.")
+    parser.add_argument(
+        "--demo", action="store_true", help="replay a recorded conversation: no API key, no cost"
+    )
+    args = parser.parse_args(argv)
     try:
-        run_chat()
+        run_chat(demo_mode=args.demo)
     except (KeyboardInterrupt, EOFError):
         # Ctrl+C or Ctrl+D: exit cleanly instead of showing a traceback.
         print()
