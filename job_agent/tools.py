@@ -232,7 +232,8 @@ CLIENT_TOOLS: list[ToolParam] = [
         "name": "read_job_posting",
         "description": (
             "Read a job posting from Comeet (comeet.com/jobs/...) or Greenhouse "
-            "(job-boards.greenhouse.io/... or boards.greenhouse.io/...). Says whether the "
+            "(job-boards.greenhouse.io/... or boards.greenhouse.io/...; for the European "
+            "site job-boards.eu.greenhouse.io use web_fetch). Says whether the "
             "posting is still open and returns its full text. A link to a company page "
             "returns the company's list of open positions instead. Use it for these "
             "sites instead of web_fetch, which cannot read Comeet pages. For other sites, "

@@ -247,10 +247,15 @@ def html_to_text(markup: str) -> str:
 # --- Adapter: Comeet --------------------------------------------------------
 
 
-def _embedded_json(page: str, name: str) -> Any:
-    """Read a JSON value the page assigns to a JavaScript variable, e.g. POSITION_DATA = {...}."""
+def _embedded_json(page: str, name: str, required: bool = True) -> Any:
+    """Read a JSON value the page assigns to a JavaScript variable, e.g. POSITION_DATA = {...}.
+
+    If the variable is missing: raise JobBoardError, or return None when not required.
+    """
     match = re.search(rf"\b{name}\s*=\s*", page)
     if match is None:
+        if not required:
+            return None
         raise JobBoardError(
             f"The Comeet page layout has changed ({name} not found). "
             "Ask the user to paste the job text."
@@ -278,7 +283,14 @@ def read_comeet(url: str) -> ReadResult:
     page = _get(url)
     if page is None:
         return JobPosting("Comeet", url, is_open=False)
-    company = (_embedded_json(page, "COMPANY_DATA") or {}).get("name") or path[1]
+    if re.search(r"<title>[^<]*consent", page, re.IGNORECASE):
+        # A person has to agree to something first. Agreeing is the user's
+        # decision, never the agent's, so stop here.
+        raise JobBoardError(
+            "Comeet shows a consent request instead of this page, so it cannot be read "
+            "automatically. The user can open the link in a browser, or paste the job text."
+        )
+    company = (_embedded_json(page, "COMPANY_DATA", required=False) or {}).get("name") or path[1]
 
     if len(path) >= 5:  # one posting
         position = _embedded_json(page, "POSITION_DATA")

@@ -244,3 +244,16 @@ def test_html_to_text_keeps_paragraphs_and_list_items():
         "<ul><li><p>Python</p></li><li>SQL <b>and</b> Git</li></ul><script>var x = 1;</script>"
     )
     assert html_to_text(markup) == "About\nWe build & ship.\n- Python\n- SQL and Git"
+
+
+def test_comeet_consent_page_is_not_bypassed(web):
+    page = "<html><head><title>Request for consent | Recruiting</title></head><body></body></html>"
+    web.pages[COMEET_URL] = (200, page)
+    with pytest.raises(JobBoardError, match="consent"):
+        read_posting(COMEET_URL)
+
+
+def test_comeet_page_without_company_data_still_works(web):
+    page = comeet_page(OPEN_POSITION).replace("var COMPANY_DATA", "var OTHER_DATA")
+    web.pages[COMEET_URL] = (200, page)
+    assert read_posting(COMEET_URL).company == "Example Ltd"  # taken from POSITION_DATA
