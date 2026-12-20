@@ -125,36 +125,9 @@ question ──► send the conversation + the tool list to Claude
 
 ## How I built it with AI
 
-I built this project with Claude Code, Anthropic's AI coding tool, and I want to be open
-about how we split the work.
-
-**What I did**
-
-- **Set the goal and the rules.** The rules in [Safety and privacy](#safety-and-privacy)
-  and the $5 budget were mine from the first day: the agent only suggests and never
-  applies, it uses the cheapest model by default, my CV never goes to GitHub, and no site
-  whose terms forbid it is scraped.
-- **Made the product decisions.** For example: only jobs in Israel; reading the companies'
-  own job boards, after web search kept returning jobs that had closed; adding a company
-  by its name, without a link; tracking jobs the agent can't reach; and dropping a planned
-  cover-letter feature, since the agent can't send anything anyway.
-- **Approved every stage before it was built,** and asked about each part until I could
-  explain it, for example why the score formula counts a required item double.
-- **Tested it on real data.** I had it tested on real job boards and with CVs of
-  different levels, which found a bug the tests had missed: a filter that skipped
-  "Back-End" titles.
-
-**What Claude Code did**
-
-- Wrote most of the code, the tests and this README, stage by stage, from the plans I
-  approved.
-- Checked its work with tests that use a fake Claude client and a fake internet, and asked
-  me before every run that cost money. The whole project cost about $0.22 in API calls.
-
-**What I learned:** how an agent loop works from the inside (tool use, stop reasons,
-limits), prompt caching and structured outputs, how to test code that depends on an AI
-model, and how to keep an agent safe: important rules belong in code, not only in the
-prompt.
+I built this project with Claude Code. I set the goal, the safety rules and the budget,
+made the product decisions, and approved each stage before it was built. Claude Code
+wrote most of the code and the tests.
 
 ## Safety and privacy
 
