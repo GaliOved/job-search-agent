@@ -61,8 +61,9 @@ MAX_PAUSE_CONTINUATIONS = 3
 # Web search costs extra for every search (see WEB_SEARCH_PRICE_USD).
 WEB_SEARCH_MAX_USES = 3  # per request
 
-# Search results are localized to Israel.
-WEB_SEARCH_LOCATION = {"type": "approximate", "country": "IL", "timezone": "Asia/Jerusalem"}
+# Search results are localized to Israel. (The country code "IL" is rejected
+# by the API as unsupported, so the location is given as a city and time zone.)
+WEB_SEARCH_LOCATION = {"type": "approximate", "city": "Tel Aviv", "timezone": "Asia/Jerusalem"}
 
 # Web fetch reads one page from a URL. It has no extra fee (only tokens), it
 # respects each site's robots.txt, and it only fetches URLs that already
