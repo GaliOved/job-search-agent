@@ -47,19 +47,17 @@ streamlit run app.py -- --demo       # or, in the terminal: python -m job_agent.
 ## Architecture
 
 ```mermaid
-flowchart LR
+flowchart TD
     CLI["CLI chat<br/>cli.py"] --> LOOP
     WEB["Web app<br/>web.py (Streamlit)"] --> LOOP
-    LOOP["Agent loop<br/>agent.py"] <-->|"conversation + tool list,<br/>tool calls back"| API["Claude API"]
-    API --> SERVER["Server tools:<br/>web_search, web_fetch"]
+    LOOP["Agent loop<br/>agent.py"] <-->|"conversation + tool list,<br/>tool calls back"| API["Claude API<br/>+ server tools:<br/>web_search, web_fetch"]
     LOOP -->|"runs the tools<br/>Claude asks for"| TOOLS["Tools<br/>tools.py"]
     WEB -.->|"free pages call<br/>the tools directly"| TOOLS
     TOOLS --> CV["CV file<br/>(private)"]
     TOOLS --> MATCH["matching.py<br/>checks + score formula"]
     MATCH -->|"structured output"| API
-    TOOLS --> COMPANIES["companies.py<br/>86 companies, scan"]
-    COMPANIES --> BOARDS["job_boards.py<br/>Comeet + Greenhouse,<br/>robots.txt check"]
-    BOARDS --> NET(("Company<br/>job boards"))
+    TOOLS --> BOARDS["companies.py, job_boards.py<br/>86 companies,<br/>Comeet + Greenhouse"]
+    BOARDS -->|"robots.txt first"| NET(("Company<br/>job boards"))
     TOOLS --> DB[("SQLite<br/>database.py")]
 ```
 
