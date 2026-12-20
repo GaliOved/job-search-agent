@@ -44,7 +44,7 @@ question ──► send the conversation + the tool list to Claude
 
 ## Planned features
 
-- **Chat interface:** a CLI first, then a Streamlit web UI with a job tracker table.
+- **Two ways to use it:** a CLI chat, and a Streamlit web app (below) - *done*
 - **Tools the agent can call:**
   - `read_cv` - extract text from my CV (PDF or plain text) - *done*
   - `web_search` - search the web for job postings (Claude's built-in web search tool) - *done*
@@ -175,6 +175,32 @@ the agent uses **prompt caching**: the server keeps the start of each request fo
 minutes, and re-sending it costs 10x less than normal input. Still, `/reset` when you
 switch to a new topic.
 
+## The web app
+
+```bash
+streamlit run app.py
+```
+
+It opens in the browser, with four pages ([`job_agent/web.py`](job_agent/web.py)):
+
+- **Chat** - the agent. Under each answer, "How the agent worked" lists every step: which
+  tool it called, why, and what came back. The steps appear live while it works, and each
+  answer shows what it cost. Hebrew messages are shown right to left.
+- **Job tracker** - the saved jobs in a table, filtered by status or company. Change a
+  status, add a note, or add a job by hand (for example, one I applied to by email).
+- **Scan** - scan the company job boards directly, by level and title words, and save
+  positions to the tracker. New and saved positions are marked.
+- **Companies** - both company lists. Add a company by name (a free Greenhouse guess, or a
+  Comeet / Greenhouse link) and confirm it before it is saved, or remove one.
+
+Only the chat calls the Claude API. The other pages call the same Python functions as the
+agent's tools, directly, so they cost nothing. The app shows the agent's steps without
+changing the agent loop: it listens to the same log messages the CLI prints.
+
+The app holds the API key, so it runs on this computer only: `.streamlit/config.toml`
+binds it to `localhost`, hides Streamlit's "Deploy" button and turns off its usage
+statistics.
+
 ## Tests
 
 ```bash
@@ -182,7 +208,7 @@ pytest
 ```
 
 The tests use a fake Claude client and a fake internet, so they make no API calls and
-cost nothing. Each test gets its own empty database, so the tests never touch the real
+cost nothing. The web app is tested without a browser, with Streamlit's `AppTest`. Each test gets its own empty database, so the tests never touch the real
 one in `private/`.
 
 ## Roadmap
@@ -192,7 +218,7 @@ one in `private/`.
 - [x] Agent loop + `read_cv` tool
 - [x] Job tools: web search, web fetch, `analyze_match`
 - [x] Job tracker (SQLite)
-- [ ] Streamlit UI
+- [x] Streamlit UI
 - [ ] Tests, limits, demo mode, architecture diagram
 
 ## License
