@@ -1,8 +1,8 @@
 """The agent's tools: what Claude may ask for.
 
 There are two kinds of tools:
-- Client tools (read_cv, read_job_posting, analyze_match) run here, on this
-  computer. Claude can
+- Client tools (read_cv, read_job_posting, analyze_match, the company-list
+  tools...) run here, on this computer. Claude can
   only *ask* for one (a `tool_use` block); the agent loop then calls
   `execute_tool`, which runs the matching Python function.
 - Server tools (web_search, web_fetch) run on Anthropic's servers. The program
@@ -24,7 +24,7 @@ from pydantic import ValidationError
 from pypdf import PdfReader
 from pypdf.errors import PdfReadError
 
-from job_agent import config, job_boards, matching
+from job_agent import companies, config, job_boards, matching
 
 logger = logging.getLogger(__name__)
 
@@ -187,6 +187,87 @@ def read_job_posting(url: str) -> str:
     return result.to_text()
 
 
+def _company_tool(function: Callable[[], str]) -> str:
+    """Run a company-list action, turning its expected errors into ToolError."""
+    try:
+        return function()
+    except (job_boards.JobBoardError, companies.CompanyListError) as error:
+        raise ToolError(str(error)) from error
+
+
+def _check_text(value: object, label: str, max_length: int = 300) -> str:
+    if not isinstance(value, str) or not value.strip():
+        raise ToolError(f"{label} must be a non-empty string.")
+    if len(value) > max_length:
+        raise ToolError(f"{label} is too long (at most {max_length} characters).")
+    return value.strip()
+
+
+def scan_companies(title_words: list[str] | None = None) -> str:
+    """Scan the job boards of the companies on both lists."""
+    if title_words is not None:
+        if not isinstance(title_words, list) or not 1 <= len(title_words) <= 20:
+            raise ToolError("title_words must be a list of 1 to 20 words.")
+        title_words = [_check_text(word, "Each title word", 40) for word in title_words]
+    return _company_tool(lambda: companies.scan(title_words).to_text())
+
+
+def find_company(name: str, url: str | None = None) -> str:
+    """Find a company's job board by name (free guess) or from a link."""
+    name = _check_text(name, "name", 100)
+    if url is not None:
+        url = _check_text(url, "url")
+
+    def find() -> str:
+        board = companies.find_board(name, url)
+        if board is not None:
+            return companies.describe_board(board) + (
+                "\nShow this to the user and ask them to confirm it is the right company "
+                "before calling add_company."
+            )
+        if url:
+            return "No company job board was found at this link."
+        return (
+            f"No Greenhouse board was found by guessing from the name '{name}'. Next: use "
+            "web_search once to find the company's job page on comeet.com or greenhouse.io, "
+            "then call find_company again with the name and the link. If nothing is found, "
+            "tell the user the company probably uses another hiring system."
+        )
+
+    return _company_tool(find)
+
+
+def add_company(board_url: str) -> str:
+    """Save a company to the user's list (after the user confirmed it)."""
+    board_url = _check_text(board_url, "board_url")
+
+    def add() -> str:
+        company, added = companies.add(board_url)
+        if not added:
+            return f"{company.name} is already on the company list."
+        logger.info("Added company %s (%s)", company.name, company.board_url)
+        return f"Added {company.name} ({company.source}) to the user's company list."
+
+    return _company_tool(add)
+
+
+def remove_company(name: str) -> str:
+    """Remove a company from the user's list."""
+    name = _check_text(name, "name", 100)
+
+    def remove() -> str:
+        company = companies.remove(name)
+        logger.info("Removed company %s", company.name)
+        return f"Removed {company.name} from the user's company list."
+
+    return _company_tool(remove)
+
+
+def list_companies() -> str:
+    """Show both company lists."""
+    return _company_tool(companies.describe_lists)
+
+
 # --- What Claude sees ------------------------------------------------------
 
 # Each client tool is described by a name, a description (Claude reads it to
@@ -251,6 +332,79 @@ CLIENT_TOOLS: list[ToolParam] = [
             "required": ["url"],
         },
     },
+    {
+        "name": "scan_companies",
+        "description": (
+            "Read the job boards of the companies on the company lists (the default list and "
+            "the user's list) and return their open positions in the wanted country whose title "
+            "fits. By default it looks for junior, student and intern positions. Every position "
+            "it returns is open. Reading the boards needs no web search."
+        ),
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "title_words": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": (
+                        "Optional: other words to look for in titles, only if the user asks "
+                        "for a different kind of position. Leave out for the default."
+                    ),
+                },
+            },
+        },
+    },
+    {
+        "name": "find_company",
+        "description": (
+            "Find a company's job board on Comeet or Greenhouse, to add it to the user's "
+            "company list. Call it with the name first: it guesses the board for free. If that "
+            "finds nothing, find the board with web_search and call it again with the link. "
+            "Returns what was found, for the user to confirm. It does not save anything."
+        ),
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "name": {"type": "string", "description": "The company name."},
+                "url": {
+                    "type": "string",
+                    "description": "Optional: a Comeet or Greenhouse link of the company.",
+                },
+            },
+            "required": ["name"],
+        },
+    },
+    {
+        "name": "add_company",
+        "description": (
+            "Save a company to the user's company list. Call it only after the user confirmed "
+            "what find_company found."
+        ),
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "board_url": {
+                    "type": "string",
+                    "description": "The job board link that find_company returned.",
+                },
+            },
+            "required": ["board_url"],
+        },
+    },
+    {
+        "name": "remove_company",
+        "description": "Remove a company from the user's company list.",
+        "input_schema": {
+            "type": "object",
+            "properties": {"name": {"type": "string", "description": "The company name."}},
+            "required": ["name"],
+        },
+    },
+    {
+        "name": "list_companies",
+        "description": "Show the companies on the default list and on the user's list.",
+        "input_schema": {"type": "object", "properties": {}},
+    },
 ]
 
 # Server tools: Anthropic runs them. "allowed_callers": ["direct"] turns off
@@ -291,6 +445,11 @@ TOOL_FUNCTIONS: dict[str, Callable[..., str]] = {
     "read_cv": read_cv,
     "analyze_match": analyze_match,
     "read_job_posting": read_job_posting,
+    "scan_companies": scan_companies,
+    "find_company": find_company,
+    "add_company": add_company,
+    "remove_company": remove_company,
+    "list_companies": list_companies,
 }
 
 

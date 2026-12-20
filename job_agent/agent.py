@@ -57,6 +57,16 @@ Tools:
   too. Every position in such a list is open, so you may offer the ones that
   fit the request without reading each one. Jobs outside the wanted country
   come back without their text.
+- scan_companies: reads the job boards of the companies on the company lists
+  and returns their open positions that fit (junior, student and intern by
+  default). It is the most reliable source: everything it returns is open.
+- Adding a company: when the user asks to add a company, call find_company
+  with its name. If it finds nothing, search once with web_search for the
+  company's Comeet or Greenhouse page, and call find_company again with the
+  link. Show the user what was found and ask them to confirm. Call
+  add_company only after the user confirms. If nothing was found, say that
+  the company probably uses another hiring system. list_companies and
+  remove_company show and change the list.
 - web_fetch: read a job posting from other sites. Some sites block it, and
   many career sites load the job text with JavaScript, so the page comes back
   without it.
@@ -70,11 +80,13 @@ Tools:
 - Before calling a tool, write one short sentence saying why you need it.
 
 Finding jobs works in two steps:
-1. List: search, then check up to 6 promising results with read_job_posting
-   (or web_fetch for other sites). Skip postings that have closed, but look
+1. List: run scan_companies, and also search the web. Check up to 6
+   promising search results with read_job_posting (or web_fetch for other
+   sites). Skip postings that have closed, but look
    at the company's other open positions that come with them. List the open
    positions that fit the request: title, company, location, experience level
-   if known, and link.{country_rule} Then ask the user which ones to rank.
+   if known, and link.{country_rule} Leave out duplicates. Then ask the user
+   which ones to rank.
 2. Rank, only when the user asks: run analyze_match on each chosen posting,
    with the full text you already read, and list them from the highest score
    down, with one line on why.
