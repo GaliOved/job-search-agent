@@ -245,6 +245,28 @@ def test_scan_with_other_title_words(web, lists):
     assert "Junior Developer" not in text
 
 
+def test_scan_tells_how_many_positions_the_title_words_left_out(web, lists):
+    lists(Company("Similarweb", "Greenhouse", "https://job-boards.greenhouse.io/similarweb"))
+    web.pages[f"{GH_API}/similarweb/jobs"] = (200, gh_jobs(
+        "Similarweb",
+        ("Junior Python Developer", "Tel Aviv"),
+        ("Junior Backend Engineer", "Tel Aviv"),  # may need Python too, but does not say so
+        ("Junior Data Analyst", "Tel Aviv"),
+        ("Senior Python Developer", "Tel Aviv"),  # another level: not counted
+    ))
+
+    text = execute_tool("scan_companies", {"level": "entry", "title_words": ["python"]}).content
+
+    assert "Junior Python Developer" in text
+    assert "Note: 2 other technical positions at this level" in text
+
+
+def test_scan_without_title_words_has_no_note(web, lists):
+    lists(Company("Similarweb", "Greenhouse", "https://job-boards.greenhouse.io/similarweb"))
+    web.pages[f"{GH_API}/similarweb/jobs"] = (200, gh_jobs("Similarweb", ("Data Engineer", "Tel Aviv")))
+    assert "Note:" not in execute_tool("scan_companies", {}).content
+
+
 def test_scan_reports_boards_it_could_not_read_and_goes_on(web, lists):
     lists(
         Company("Gone", "Greenhouse", "https://job-boards.greenhouse.io/gone"),

@@ -61,9 +61,12 @@ Tools:
   come back without their text.
 - scan_companies: reads the job boards of the companies on the company lists
   and returns their open technical positions. It is the most reliable source:
-  everything it returns is open. Pass the level the user asks for; when they
-  ask for jobs that suit them, read_cv first and choose the level from their
-  experience. Pass title_words to match the kind of role they want.
+  everything it returns is open. Pass the level the user asks for. When they
+  ask for jobs that suit them, read_cv first: choose the level from their
+  experience, and at most a few broad role areas from their CV as
+  title_words (e.g. backend, data, security). Never narrow by languages or
+  tools such as Python or React: job titles rarely name them, so good jobs
+  would be missed. Check those against the full posting with analyze_match.
 - Adding a company: when the user asks to add a company, call find_company
   with its name. If it finds nothing, search once with web_search for the
   company's Comeet or Greenhouse page, and call find_company again with the

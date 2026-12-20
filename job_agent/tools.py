@@ -357,8 +357,9 @@ CLIENT_TOOLS: list[ToolParam] = [
                     "type": "array",
                     "items": {"type": "string"},
                     "description": (
-                        "Optional: keep only positions with one of these words in the title, "
-                        "e.g. [\"python\", \"backend\"], to match what the user asked for."
+                        "Optional: keep only positions with one of these words in the title. "
+                        "Use broad role areas, e.g. [\"backend\", \"data\", \"security\"], "
+                        "never languages or tools: titles rarely name them."
                     ),
                 },
             },

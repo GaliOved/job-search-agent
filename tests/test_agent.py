@@ -429,6 +429,10 @@ def test_system_prompt_sets_the_hebrew_address_form(monkeypatch):
     assert "address the user in the masculine form" in system_prompt()
 
 
+def test_system_prompt_says_not_to_narrow_by_languages_or_tools():
+    assert "Never narrow by languages or" in system_prompt()
+
+
 def test_system_prompt_tells_the_agent_where_search_looks(monkeypatch):
     monkeypatch.setattr(config, "WEB_SEARCH_ALLOWED_DOMAINS", ["comeet.com", "greenhouse.io"])
     assert "only covers these job-board sites: comeet.com, greenhouse.io" in system_prompt()

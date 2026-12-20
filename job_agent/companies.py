@@ -233,6 +233,9 @@ class ScanResult:
     companies: int = 0
     matches: list[tuple[str, PositionSummary]] = field(default_factory=list)  # (company, position)
     failed: list[tuple[str, str]] = field(default_factory=list)  # (company, why)
+    # Technical positions at this level that the title words left out. Shown to
+    # Claude, so it can see when it narrowed too much.
+    left_out_by_words: int = 0
 
     def to_text(self) -> str:
         if self.companies == 0:
@@ -251,6 +254,12 @@ class ScanResult:
             lines.append(
                 f"... and {len(matches) - limit} more. To see others, scan again with a "
                 "level or title_words that match the user's request."
+            )
+        if self.left_out_by_words:
+            lines.append(
+                f"Note: {self.left_out_by_words} other technical positions at this level do not "
+                "have these title words. Titles often leave out the area or the language, so "
+                "if few positions were found, scan again with broader words or none."
             )
         if self.failed:
             lines.append("Could not read: " + "; ".join(f"{name} ({why})" for name, why in self.failed))
@@ -279,10 +288,10 @@ def scan(level: str = "any", title_words: list[str] | None = None) -> ScanResult
                 logger.info("Scan: could not read %s: %s", company.name, error)
                 result.failed.append((company.name, str(error)))
                 continue
-            result.matches += [
-                (company.name, position)
-                for position in board.wanted()
-                if fits(position, level, title_words)
-            ]
+            for position in board.wanted():
+                if fits(position, level, title_words):
+                    result.matches.append((company.name, position))
+                elif title_words and fits(position, level):
+                    result.left_out_by_words += 1
     logger.info("Scan: %d companies, %d matches", result.companies, len(result.matches))
     return result
