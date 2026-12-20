@@ -26,8 +26,10 @@ class ConfigError(Exception):
 # stronger model by setting ANTHROPIC_MODEL in .env (no code change needed).
 MODEL = os.getenv("ANTHROPIC_MODEL", "claude-haiku-5-5")
 
-# Upper limit for the length of one answer, in tokens.
-MAX_TOKENS = 2048
+# Upper limit for the length of one answer, in tokens. It is only a ceiling:
+# you pay for the tokens actually written, not for this number.
+# 4096 leaves room for a list of jobs with links (Hebrew uses more tokens).
+MAX_TOKENS = 4096
 
 # How much the model thinks before answering: low | medium | high | xhigh | max.
 # Thinking tokens are billed as output tokens, so "low" keeps a simple chat cheap.
@@ -50,6 +52,28 @@ MAX_COST_PER_REQUEST_USD = 0.05
 # fill the context (and the bill). 20,000 characters is about 5,000 tokens.
 MAX_TOOL_RESULT_CHARS = 20_000
 
+# The server can pause a long web search turn ("pause_turn"); the loop then
+# continues it. This caps the continuations, like any retry loop.
+MAX_PAUSE_CONTINUATIONS = 3
+
+# --- Web tools (they run on Anthropic's servers, not on this computer) -----
+
+# Web search costs extra for every search (see WEB_SEARCH_PRICE_USD).
+WEB_SEARCH_MAX_USES = 3  # per request
+
+# Search results are localized to Israel.
+WEB_SEARCH_LOCATION = {"type": "approximate", "country": "IL", "timezone": "Asia/Jerusalem"}
+
+# Web fetch reads one page from a URL. It has no extra fee (only tokens), it
+# respects each site's robots.txt, and it only fetches URLs that already
+# appeared in the conversation (a protection against leaking data).
+WEB_FETCH_MAX_USES = 3  # per request
+WEB_FETCH_MAX_CONTENT_TOKENS = 10_000  # longer pages are cut
+
+# Sites whose terms of use forbid automated scraping: never fetched. They can
+# still show up as links in search results, for the user to open herself.
+WEB_FETCH_BLOCKED_DOMAINS = ["linkedin.com", "indeed.com", "glassdoor.com"]
+
 # --- Cost estimates ------------------------------------------------------
 
 # USD per 1 million tokens: (input, output). Used only to show cost estimates;
@@ -60,6 +84,10 @@ PRICES_PER_MILLION_TOKENS = {
     "claude-sonnet-5-5": (2.00, 10.00),
     "claude-opus-5-5": (4.00, 20.00),
 }
+
+# Web search is billed per search, on top of tokens: $10 per 1,000 searches.
+# See https://platform.claude.com/docs/en/agents-and-tools/tool-use/web-search-tool
+WEB_SEARCH_PRICE_USD = 0.01
 
 # --- Paths ---------------------------------------------------------------
 
