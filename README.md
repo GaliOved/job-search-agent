@@ -60,11 +60,16 @@ question ──► send the conversation + the tool list to Claude
     still open and returns its full text, or lists a company's open positions. One small
     adapter per site (`job_boards.py`): Comeet pages load the job with JavaScript, so the
     adapter reads the job data embedded in the page; Greenhouse has a public Job Board API.
-    Adding a site means adding one adapter - *done*
+    For a closed posting it also lists the company's other open positions. Adding a site
+    means adding one adapter - *done*
+  - **Only jobs in Israel:** the reader leaves out jobs located elsewhere. The filter is in
+    code (`JOB_COUNTRY` in `config.py`), not only in the prompt, so it does not depend on
+    the model remembering a rule - and a job abroad costs no tokens for its text - *done*
   - **Finding jobs works in two steps:** the agent searches, checks each result with
-    `read_job_posting` and lists only the postings that are still open. It ranks them with
-    `analyze_match` only when asked, because each analysis costs tokens. Postings on other
-    sites can be pasted with `/paste`.
+    `read_job_posting` and lists only the postings that are still open, plus fitting open
+    positions at companies whose posting has closed. It ranks them with `analyze_match`
+    only when asked, because each analysis costs tokens. A job text can always be pasted
+    with `/paste`.
   - `save_job` / `list_jobs` / `update_status` - a job tracker in SQLite
   - `draft_cover_letter` - a tailored cover letter based only on facts from my CV
 - **Limits:** a maximum number of steps and a cost limit per request - *done*
@@ -75,12 +80,18 @@ question ──► send the conversation + the tool list to Claude
 
 - The agent **never** applies to jobs or sends messages. It only suggests; I decide.
 - Cover letters use only facts from my CV. The agent must never invent experience or skills.
-- No scraping of sites that forbid it. Pages are read only with Claude's web fetch tool,
+- No scraping of sites that forbid it. Pages are read with Claude's web fetch tool,
   which respects each site's `robots.txt` and only fetches URLs that already appeared in
-  the conversation. LinkedIn, Indeed and Glassdoor are blocked for fetching.
+  the conversation, or with `read_job_posting` (below). LinkedIn, Indeed and Glassdoor
+  are blocked for fetching.
 - `read_job_posting` reads only Comeet and Greenhouse hosts (so it cannot send data
   anywhere else), checks each site's `robots.txt` first, and reads one page at a time,
   only when the agent asks - like a browser would.
+- Before adding a site, I check its terms of use, not only its `robots.txt`. The Israeli
+  job boards did not allow it: Drushim's terms forbid collecting information with
+  automated software, AllJobs blocks automated visitors with a bot-protection service,
+  and JobMaster's terms forbid copying its content or passing it to a third party
+  without written consent. So there are no adapters for them.
 - Web search covers only job-board systems with single postings: Comeet (used by many
   Israeli companies) and Greenhouse. A search of the whole web mostly returned pages that
   list many jobs, which the agent cannot analyze. Lever is left out because its
