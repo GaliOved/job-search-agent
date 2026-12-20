@@ -1,0 +1,37 @@
+MAYA EXAMPLE
+Security Researcher
+Tel Aviv, Israel | maya.example@example.com | github.com/maya-example
+
+SUMMARY
+Security researcher with 4 years of experience in vulnerability research,
+reverse engineering and malware analysis. Looking for a security research
+position in a cyber security company.
+
+EXPERIENCE
+Security Researcher, Ironleaf Security (fictional company) - 2023 - present
+- Find and report vulnerabilities in IoT firmware; 6 CVEs published.
+- Reverse engineer malware samples and write detection rules for the product.
+- Present research findings to customers and at a local security meetup.
+
+Junior Security Analyst, Harborview Bank (fictional company) - 2022 - 2023
+- Investigated security alerts in the SOC and wrote incident reports.
+- Automated alert triage with Python scripts, saving the team 10 hours a week.
+
+EDUCATION
+B.Sc. Computer Science, Ben-Gurion University, 2018 - 2022
+Final project: fuzzing network protocol parsers.
+
+TECHNICAL SKILLS
+Research: reverse engineering, fuzzing, exploit development, malware analysis
+Tools: IDA Pro, Ghidra, Burp Suite, Wireshark, AFL
+Languages: Python, C, x86 and ARM assembly
+Operating systems: Linux internals, Windows internals
+
+MILITARY SERVICE
+IDF, Cyber security analyst in an intelligence technology unit - 2015 - 2018
+
+LANGUAGES
+Hebrew - native. English - fluent.
+
+NOTE
+Maya Example is a fictional person. This CV exists only for software tests and demos.

@@ -1,0 +1,40 @@
+DANIEL EXAMPLE
+Senior Backend Engineer
+Ramat Gan, Israel | daniel.example@example.com | github.com/daniel-example
+
+SUMMARY
+Backend engineer with 8 years of experience building large-scale distributed
+systems. Led a team of 5 engineers. Looking for a senior or team lead backend
+position in a product company.
+
+EXPERIENCE
+Senior Backend Engineer / Tech Lead, Cobalt Payments (fictional company) - 2022 - present
+- Lead a team of 5 engineers that owns the payments processing platform.
+- Split a monolith into 12 services (Java, Spring Boot, Kafka) handling 3,000 requests per second.
+- Cut cloud costs by 30% by moving batch jobs to Kubernetes on AWS.
+
+Backend Engineer, Northwind Logistics (fictional company) - 2019 - 2022
+- Built REST and gRPC services in Go and Java for a delivery-tracking product.
+- Designed the PostgreSQL schema and the Redis caching layer.
+- Mentored 3 junior engineers.
+
+Software Engineer, Redline Labs (fictional company) - 2017 - 2019
+- Developed internal tools in Python and Java; wrote integration tests.
+
+EDUCATION
+B.Sc. Computer Science, The Open University of Israel, 2013 - 2017
+
+TECHNICAL SKILLS
+Languages: Java, Go, Python, SQL
+Backend: Spring Boot, gRPC, REST, Kafka, Redis
+Cloud and DevOps: AWS, Kubernetes, Docker, Terraform, GitHub Actions
+Databases: PostgreSQL, MySQL, DynamoDB
+
+MILITARY SERVICE
+IDF, Software developer in a technology unit - 2011 - 2014
+
+LANGUAGES
+Hebrew - native. English - fluent.
+
+NOTE
+Daniel Example is a fictional person. This CV exists only for software tests and demos.

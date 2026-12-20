@@ -1,0 +1,33 @@
+YONI EXAMPLE
+Data Engineer
+Petah Tikva, Israel | yoni.example@example.com | github.com/yoni-example
+
+SUMMARY
+Data engineer with 3 years of experience building data pipelines, after 2
+years as a database administrator. Strong in SQL and data modeling. Looking
+for a data engineer or database position.
+
+EXPERIENCE
+Data Engineer, Bluefin Analytics (fictional company) - 2023 - present
+- Build and maintain batch and streaming pipelines with Spark and Airflow.
+- Moved the data warehouse to Snowflake and modeled it with dbt.
+- Built data quality checks that catch broken data before it reaches reports.
+
+Database Administrator, Meadow Insurance (fictional company) - 2021 - 2023
+- Managed 20 PostgreSQL and SQL Server databases: backups, tuning, upgrades.
+- Cut the run time of the monthly reports from 6 hours to 40 minutes.
+
+EDUCATION
+B.Sc. Information Systems Engineering, Technion, 2017 - 2021
+
+TECHNICAL SKILLS
+Data: Spark, Airflow, Kafka, dbt, Snowflake, BigQuery
+Databases: PostgreSQL, SQL Server, MongoDB
+Languages: SQL, Python, Scala
+Tools: Docker, Git, Linux, Tableau
+
+LANGUAGES
+Hebrew - native. English - very good.
+
+NOTE
+Yoni Example is a fictional person. This CV exists only for software tests and demos.

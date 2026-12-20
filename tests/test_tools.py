@@ -288,3 +288,15 @@ def test_analyze_match_invalid_answer_is_an_error_result(use_cv):
     outcome = execute_tool("analyze_match", JOB, ToolContext(fake_client(error=error)))
     assert outcome.is_error
     assert "did not pass validation" in outcome.content
+
+
+@pytest.mark.parametrize(
+    "name",
+    ["sample_cv.txt", "sample_cv_senior_backend.txt", "sample_cv_security_researcher.txt",
+     "sample_cv_data_engineer.txt"],
+)
+def test_every_sample_cv_is_readable_and_fictional(use_cv, name):
+    use_cv(config.PROJECT_ROOT / "sample_data" / name)
+    text = read_cv()
+    assert "EXPERIENCE" in text or "PROJECTS" in text
+    assert "is a fictional person" in text  # never a real person's CV in the repository
