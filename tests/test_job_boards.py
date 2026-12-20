@@ -7,8 +7,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from job_agent import job_boards
-from job_agent.job_boards import JobBoardError, html_to_text, read_posting
+from job_agent import config, job_boards
+from job_agent.job_boards import JobBoardError, html_to_text, in_job_country, read_posting
 from job_agent.tools import execute_tool
 
 COMEET_URL = "https://www.comeet.com/jobs/example/AA.001/junior-backend-developer/BB.002"
@@ -20,7 +20,7 @@ GREENHOUSE_API = "https://boards-api.greenhouse.io/v1/boards/example/jobs/123"
 OPEN_POSITION = {
     "name": "Junior Backend Developer",
     "company_name": "Example Ltd",
-    "location": {"name": "Israel: Tel Aviv"},
+    "location": {"name": "Israel: Tel Aviv", "country": "IL"},
     "workplace_type": "Hybrid",
     "experience_level": "Entry-level",
     "time_updated": "2026-12-18T10:00:00Z",
@@ -34,13 +34,28 @@ OPEN_POSITION = {
 }
 
 
+COMPANY_POSITIONS = [
+    {"name": "Sales Manager", "location": {"name": "Chicago, IL", "country": "US"},
+     "time_updated": "2026-12-19", "url_comeet_hosted_page": "https://x/1"},
+    {"name": "Junior QA", "location": {"name": "Haifa", "country": "IL"},
+     "experience_level": "Entry-level", "time_updated": "2026-12-10",
+     "url_comeet_hosted_page": "https://x/2"},
+    {"name": "Student Developer", "location": {"name": "Herzliya, Israel", "country": ""},
+     "time_updated": "2026-12-18", "url_comeet_hosted_page": "https://x/3"},
+]
+
+
 def comeet_page(position, positions=()):
-    """A page shaped like a real Comeet page: the job data sits in JavaScript variables."""
+    """A page shaped like a real Comeet page: the job data sits in JavaScript variables.
+
+    positions=None leaves COMPANY_POSITIONS_DATA null, as on an open posting's page.
+    """
+    positions_json = "null" if positions is None else json.dumps(list(positions))
     return (
         "<html><head><script>\n"
         f"var COMPANY_DATA = {json.dumps({'name': 'Example Ltd'})};\n"
         f"var POSITION_DATA = {json.dumps(position)};\n"
-        f"var COMPANY_POSITIONS_DATA = {json.dumps(list(positions))};\n"
+        f"var COMPANY_POSITIONS_DATA = {positions_json};\n"
         "</script></head><body><div id='app'></div></body></html>"
     )
 
@@ -91,20 +106,59 @@ def test_comeet_closed_posting(web):
     assert "Status: CLOSED" in posting.to_text()
 
 
-def test_comeet_company_page_lists_open_positions_home_country_first(web):
-    positions = [
-        {"name": "Sales Manager", "location": {"name": "Chicago"}, "url_comeet_hosted_page": "https://x/1"},
-        {"name": "Junior QA", "location": {"name": "Israel: Haifa"}, "experience_level": "Entry-level",
-         "url_comeet_hosted_page": "https://x/2"},
-    ]
-    web.pages[COMEET_COMPANY_URL] = (200, comeet_page(None, positions))
+def test_comeet_company_page_lists_only_positions_in_israel_newest_first(web):
+    web.pages[COMEET_COMPANY_URL] = (200, comeet_page(None, COMPANY_POSITIONS))
 
     result = read_posting(COMEET_COMPANY_URL)
 
-    assert len(result.positions) == 2
     text = result.to_text()
-    assert "2 open positions" in text
-    assert text.index("Junior QA") < text.index("Sales Manager")
+    assert "Sales Manager" not in text
+    assert "(1 position outside Israel was left out.)" in text
+    assert text.index("Student Developer") < text.index("Junior QA")  # updated later
+
+
+def test_comeet_closed_posting_lists_the_companys_open_positions(web):
+    # A closed posting's page already holds the company's open positions.
+    web.pages[COMEET_URL] = (200, comeet_page(None, COMPANY_POSITIONS))
+
+    posting = read_posting(COMEET_URL)
+
+    text = posting.to_text()
+    assert "Status: CLOSED" in text
+    assert "Other open positions at this company in Israel:" in text
+    assert "Junior QA | Haifa | Entry-level" in text
+    assert "Sales Manager" not in text
+    assert web.calls.count(COMEET_URL) == 1  # no extra request was needed
+
+
+def test_comeet_closed_posting_reads_the_company_page_if_needed(web):
+    web.pages[COMEET_URL] = (200, comeet_page(None, positions=None))
+    web.pages[COMEET_COMPANY_URL] = (200, comeet_page(None, COMPANY_POSITIONS))
+
+    posting = read_posting(COMEET_URL)
+
+    assert "Junior QA" in posting.to_text()
+    assert COMEET_COMPANY_URL in web.calls
+
+
+def test_closed_posting_still_reported_if_the_company_list_fails(web):
+    web.pages[COMEET_URL] = (200, comeet_page(None, positions=None))
+    web.pages[COMEET_COMPANY_URL] = (500, "")
+
+    posting = read_posting(COMEET_URL)
+
+    assert not posting.is_open
+    assert posting.company_positions is None
+
+
+def test_comeet_open_posting_outside_israel_comes_back_without_its_text(web):
+    abroad = {**OPEN_POSITION, "location": {"name": "Berlin, Germany", "country": "DE"}}
+    web.pages[COMEET_URL] = (200, comeet_page(abroad))
+
+    text = read_posting(COMEET_URL).to_text()
+
+    assert "Status: OUTSIDE ISRAEL" in text
+    assert "Build APIs" not in text  # no tokens spent on a job she does not want
 
 
 def test_comeet_layout_change_is_a_clear_error(web):
@@ -135,9 +189,28 @@ def test_greenhouse_open_posting_uses_the_public_api(web):
 
 
 def test_greenhouse_closed_posting(web):
-    # The API answers 404 for a posting that has closed (the default of the fake).
+    # The API answers 404 for a posting that has closed (the default of the fake),
+    # and here the company's board is gone too.
     posting = read_posting(GREENHOUSE_URL)
     assert not posting.is_open
+    assert posting.company_positions is None
+
+
+def test_greenhouse_closed_posting_lists_the_companys_open_positions(web):
+    jobs = {"jobs": [
+        {"title": "Junior Data Analyst", "company_name": "Example Ltd", "location": {"name": "Tel Aviv"},
+         "absolute_url": "https://job-boards.greenhouse.io/example/jobs/2"},
+        {"title": "Account Executive", "company_name": "Example Ltd", "location": {"name": "London"},
+         "absolute_url": "https://job-boards.greenhouse.io/example/jobs/3"},
+    ]}
+    web.pages["https://boards-api.greenhouse.io/v1/boards/example/jobs"] = (200, json.dumps(jobs))
+
+    posting = read_posting(GREENHOUSE_URL)
+
+    text = posting.to_text()
+    assert "Company: Example Ltd" in text  # the real name, from the board
+    assert "Junior Data Analyst | Tel Aviv" in text
+    assert "Account Executive" not in text
 
 
 def test_greenhouse_board_lists_open_positions(web):
@@ -257,3 +330,29 @@ def test_comeet_page_without_company_data_still_works(web):
     page = comeet_page(OPEN_POSITION).replace("var COMPANY_DATA", "var OTHER_DATA")
     web.pages[COMEET_URL] = (200, page)
     assert read_posting(COMEET_URL).company == "Example Ltd"  # taken from POSITION_DATA
+
+
+# --- The country filter -------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("location", "country_code", "expected"),
+    [
+        ("Tel Aviv", "", True),
+        ("Herzliya, Tel Aviv District, Israel", "", True),
+        ("Kfar Saba, Israel", "IL", True),
+        ("Remote", "IL", True),
+        ("תל אביב", "", True),
+        ("Chicago, IL", "", False),  # IL here is Illinois
+        ("Lodz, Poland", "", False),  # "Lod" only as a whole word
+        ("Mexico", "MX", False),
+        ("", "", None),  # unknown: kept, so nothing is lost by mistake
+    ],
+)
+def test_in_job_country(location, country_code, expected):
+    assert in_job_country(location, country_code) is expected
+
+
+def test_no_job_country_means_any_country(monkeypatch):
+    monkeypatch.setattr(config, "JOB_COUNTRY", None)
+    assert in_job_country("Berlin, Germany") is True

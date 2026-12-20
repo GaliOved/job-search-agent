@@ -120,8 +120,20 @@ JOB_BOARD_TIMEOUT_SECONDS = 20
 JOB_BOARD_MAX_PAGE_BYTES = 5_000_000  # a Comeet page is about 200 KB
 JOB_BOARD_MAX_LISTED_POSITIONS = 40  # in a company's list of open positions
 
-# Positions in this country are listed first.
-HOME_COUNTRY = "Israel"
+# Only jobs in this country are shown (None means any country). Job boards
+# write locations in many ways ("Tel Aviv", "Herzliya, Israel", "Israel:
+# Haifa"), so a location counts if it names the country or one of these places.
+JOB_COUNTRY: str | None = "Israel"
+JOB_COUNTRY_CODE = "IL"  # Comeet gives a country code with each location
+JOB_COUNTRY_PLACES = (
+    "Tel Aviv", "Jerusalem", "Haifa", "Herzliya", "Herzlia", "Ramat Gan", "Petah Tikva",
+    "Petach Tikva", "Netanya", "Rehovot", "Raanana", "Ra'anana", "Kfar Saba", "Hod Hasharon",
+    "Yokneam", "Caesarea", "Beer Sheva", "Be'er Sheva", "Beersheba", "Holon", "Rishon",
+    "Modiin", "Modi'in", "Bnei Brak", "Or Yehuda", "Airport City", "Rosh HaAyin", "Lod",
+    "Ashdod", "Nazareth", "Givatayim", "Ness Ziona", "Bat Yam", "Kiryat Gat",
+    "ישראל", "תל אביב", "ירושלים", "חיפה", "הרצליה", "רמת גן", "פתח תקווה", "נתניה",
+    "רחובות", "רעננה", "כפר סבא", "באר שבע", "חולון",
+)
 
 # --- Paths ---------------------------------------------------------------
 
