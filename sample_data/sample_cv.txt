@@ -1,0 +1,46 @@
+NOA EXAMPLE
+Computer Science Student | Junior Software Developer
+Tel Aviv, Israel | noa.example@example.com | github.com/noa-example
+
+SUMMARY
+Third-year Computer Science student looking for a junior backend or student
+developer position. Enjoys Python, clean code and automating boring tasks.
+Fast learner who works well in a team.
+
+EDUCATION
+B.Sc. Computer Science, Tel Aviv University, 2024 - 2027 (expected)
+GPA 86. Relevant courses: Data Structures, Algorithms, Operating Systems,
+Databases, Computer Networks, Software Engineering.
+
+TECHNICAL SKILLS
+Languages: Python (advanced), Java (intermediate), C (intermediate), SQL
+Tools: Git, GitHub, Linux, VS Code, pytest
+Databases: PostgreSQL, SQLite
+Web basics: HTML, CSS, REST APIs, Flask
+
+PROJECTS
+Library Management API (Python, Flask, SQLite) - 2026
+- REST API for a student library: books, loans and due-date reminders.
+- 90% test coverage with pytest; GitHub Actions runs the tests on every push.
+Mini Shell (C, Linux) - 2025
+- A Unix shell with pipes, I/O redirection and background jobs,
+  built for the Operating Systems course.
+Campus Events Bot (Python) - 2025
+- Telegram bot that sends students a daily list of campus events.
+- About 300 active users during the semester.
+
+EXPERIENCE
+Teaching Assistant, Introduction to CS (Python), Tel Aviv University - 2025 - present
+- Run weekly practice sessions for 30 students and grade assignments.
+QA Tester (student job), Brightlane (fictional startup) - 2024 - 2025
+- Manual and basic automated testing of a web app; wrote 40+ bug reports.
+
+MILITARY SERVICE
+IDF, Technical support team leader - 2020 - 2022
+- Led a team of 4 and solved hardware and network issues for 200 users.
+
+LANGUAGES
+Hebrew - native. English - fluent.
+
+NOTE
+Noa Example is a fictional person. This CV exists only for software tests and demos.

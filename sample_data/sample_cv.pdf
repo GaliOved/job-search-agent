@@ -1,0 +1,85 @@
+%PDF-1.4
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [5 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>
+endobj
+4 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>
+endobj
+5 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents 6 0 R >>
+endobj
+6 0 obj
+<< /Length 2692 >>
+stream
+BT
+14 TL
+50 792 Td
+/F2 10 Tf (NOA EXAMPLE) Tj T*
+/F1 10 Tf (Computer Science Student | Junior Software Developer) Tj T*
+/F1 10 Tf (Tel Aviv, Israel | noa.example@example.com | github.com/noa-example) Tj T*
+/F1 10 Tf () Tj T*
+/F2 10 Tf (SUMMARY) Tj T*
+/F1 10 Tf (Third-year Computer Science student looking for a junior backend or student) Tj T*
+/F1 10 Tf (developer position. Enjoys Python, clean code and automating boring tasks.) Tj T*
+/F1 10 Tf (Fast learner who works well in a team.) Tj T*
+/F1 10 Tf () Tj T*
+/F2 10 Tf (EDUCATION) Tj T*
+/F1 10 Tf (B.Sc. Computer Science, Tel Aviv University, 2024 - 2027 \(expected\)) Tj T*
+/F1 10 Tf (GPA 86. Relevant courses: Data Structures, Algorithms, Operating Systems,) Tj T*
+/F1 10 Tf (Databases, Computer Networks, Software Engineering.) Tj T*
+/F1 10 Tf () Tj T*
+/F2 10 Tf (TECHNICAL SKILLS) Tj T*
+/F1 10 Tf (Languages: Python \(advanced\), Java \(intermediate\), C \(intermediate\), SQL) Tj T*
+/F1 10 Tf (Tools: Git, GitHub, Linux, VS Code, pytest) Tj T*
+/F1 10 Tf (Databases: PostgreSQL, SQLite) Tj T*
+/F1 10 Tf (Web basics: HTML, CSS, REST APIs, Flask) Tj T*
+/F1 10 Tf () Tj T*
+/F2 10 Tf (PROJECTS) Tj T*
+/F1 10 Tf (Library Management API \(Python, Flask, SQLite\) - 2026) Tj T*
+/F1 10 Tf (- REST API for a student library: books, loans and due-date reminders.) Tj T*
+/F1 10 Tf (- 90% test coverage with pytest; GitHub Actions runs the tests on every push.) Tj T*
+/F1 10 Tf (Mini Shell \(C, Linux\) - 2025) Tj T*
+/F1 10 Tf (- A Unix shell with pipes, I/O redirection and background jobs,) Tj T*
+/F1 10 Tf (  built for the Operating Systems course.) Tj T*
+/F1 10 Tf (Campus Events Bot \(Python\) - 2025) Tj T*
+/F1 10 Tf (- Telegram bot that sends students a daily list of campus events.) Tj T*
+/F1 10 Tf (- About 300 active users during the semester.) Tj T*
+/F1 10 Tf () Tj T*
+/F2 10 Tf (EXPERIENCE) Tj T*
+/F1 10 Tf (Teaching Assistant, Introduction to CS \(Python\), Tel Aviv University - 2025 - present) Tj T*
+/F1 10 Tf (- Run weekly practice sessions for 30 students and grade assignments.) Tj T*
+/F1 10 Tf (QA Tester \(student job\), Brightlane \(fictional startup\) - 2024 - 2025) Tj T*
+/F1 10 Tf (- Manual and basic automated testing of a web app; wrote 40+ bug reports.) Tj T*
+/F1 10 Tf () Tj T*
+/F2 10 Tf (MILITARY SERVICE) Tj T*
+/F1 10 Tf (IDF, Technical support team leader - 2020 - 2022) Tj T*
+/F1 10 Tf (- Led a team of 4 and solved hardware and network issues for 200 users.) Tj T*
+/F1 10 Tf () Tj T*
+/F2 10 Tf (LANGUAGES) Tj T*
+/F1 10 Tf (Hebrew - native. English - fluent.) Tj T*
+/F1 10 Tf () Tj T*
+/F2 10 Tf (NOTE) Tj T*
+/F1 10 Tf (Noa Example is a fictional person. This CV exists only for software tests and demos.) Tj T*
+ET
+endstream
+endobj
+xref
+0 7
+0000000000 65535 f 
+0000000009 00000 n 
+0000000058 00000 n 
+0000000115 00000 n 
+0000000212 00000 n 
+0000000314 00000 n 
+0000000450 00000 n 
+trailer
+<< /Size 7 /Root 1 0 R >>
+startxref
+3194
+%%EOF
