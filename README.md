@@ -63,18 +63,6 @@ flowchart LR
     TOOLS --> DB[("SQLite<br/>database.py")]
 ```
 
-| File | What it does |
-| --- | --- |
-| [`agent.py`](job_agent/agent.py) | The agent loop, the system prompt, the limits and the cost estimate |
-| [`tools.py`](job_agent/tools.py) | The tools Claude can call: their schemas, input checks and error handling |
-| [`matching.py`](job_agent/matching.py) | The CV-to-job check (structured outputs + pydantic) and the score formula |
-| [`job_boards.py`](job_agent/job_boards.py) | One small adapter per job board, with a `robots.txt` check |
-| [`companies.py`](job_agent/companies.py) | The company lists and the parallel scan of their boards |
-| [`database.py`](job_agent/database.py) | The job tracker in SQLite |
-| [`cli.py`](job_agent/cli.py), [`web.py`](job_agent/web.py) | The two user interfaces |
-| [`demo.py`](job_agent/demo.py) | Demo mode: records and replays a conversation |
-| [`config.py`](job_agent/config.py) | Every setting in one place: model, limits, paths |
-
 ### The agent loop
 
 Claude can't run anything on my computer. It can only *ask* for a tool, and my program
@@ -135,27 +123,55 @@ question ──► send the conversation + the tool list to Claude
 - **The web app listens to the log.** The agent loop already logs every step for the CLI,
   so the web app shows the steps by listening to the same log. The loop didn't change.
 
+## How I built it with AI
+
+I built this project with Claude Code, Anthropic's AI coding tool, and I want to be open
+about how we split the work.
+
+**What I did**
+
+- **Set the goal and the rules.** The rules in [Safety and privacy](#safety-and-privacy)
+  and the $5 budget were mine from the first day: the agent only suggests and never
+  applies, it uses the cheapest model by default, my CV never goes to GitHub, and no site
+  whose terms forbid it is scraped.
+- **Made the product decisions.** For example: only jobs in Israel; reading the companies'
+  own job boards, after web search kept returning jobs that had closed; adding a company
+  by its name, without a link; tracking jobs the agent can't reach; and dropping a planned
+  cover-letter feature, since the agent can't send anything anyway.
+- **Approved every stage before it was built,** and asked about each part until I could
+  explain it, for example why the score formula counts a required item double.
+- **Tested it on real data.** I had it tested on real job boards and with CVs of
+  different levels, which found a bug the tests had missed: a filter that skipped
+  "Back-End" titles.
+
+**What Claude Code did**
+
+- Wrote most of the code, the tests and this README, stage by stage, from the plans I
+  approved.
+- Checked its work with tests that use a fake Claude client and a fake internet, and asked
+  me before every run that cost money. The whole project cost about $0.22 in API calls.
+
+**What I learned:** how an agent loop works from the inside (tool use, stop reasons,
+limits), prompt caching and structured outputs, how to test code that depends on an AI
+model, and how to keep an agent safe: important rules belong in code, not only in the
+prompt.
+
 ## Safety and privacy
 
-- The agent **never** applies to jobs or sends messages. It only suggests; I decide.
-  It changes the job tracker only when I ask, and never assumes I applied somewhere.
-- The agent never invents experience or skills: facts about me come only from my CV.
-- No scraping of sites that forbid it. `read_job_posting` reads only Comeet and Greenhouse
-  hosts, checks each site's `robots.txt` first, and reads one page at a time, only when
-  the agent asks, like a browser would. Claude's web fetch tool also respects
-  `robots.txt`; LinkedIn, Indeed and Glassdoor are blocked for fetching.
-- Before adding a site, I check its terms of use, not only its `robots.txt`. The Israeli
-  job boards did not allow it: Drushim's terms forbid collecting information with
-  automated software, AllJobs blocks automated visitors, and JobMaster's terms forbid
-  copying its content. So there are no adapters for them. Lever is left out because its
-  `robots.txt` blocks Anthropic's crawlers.
-- Web pages and job postings are treated as data: the agent is told to ignore any
-  instructions inside them (prompt injection).
-- The API key lives in `.env`, and all personal data (the real CV, the job database, the
-  logs) lives in `private/`. Both are in `.gitignore`. The tests and the demo use a fake CV.
-- The web app holds the API key, so it runs on this computer only:
-  [`.streamlit/config.toml`](.streamlit/config.toml) binds it to `localhost`, hides
-  Streamlit's "Deploy" button and turns off its usage statistics.
+- **It never applies or sends anything.** The agent only suggests; I decide. It changes the
+  job tracker only when I ask, and it never invents experience or skills: facts about me
+  come only from my CV.
+- **No scraping of sites that forbid it.** The job board reader reads only Comeet and
+  Greenhouse, checks each site's `robots.txt` first, and reads one page at a time, like a
+  browser. Before adding a site I read its terms of use too: the big Israeli job boards
+  (Drushim, AllJobs, JobMaster) don't allow automated reading, so there are no adapters
+  for them. Text from web pages is treated as data, never as instructions.
+- **Private data stays private.** The API key is in `.env`, and the real CV, the job
+  database and the logs are in `private/`. Both are in `.gitignore`. The tests, the demo
+  and the screenshots use a fake CV.
+- **The web app runs on this computer only,** because it holds the API key:
+  [`.streamlit/config.toml`](.streamlit/config.toml) binds it to `localhost` and hides
+  Streamlit's "Deploy" button.
 
 ## Setup
 
@@ -174,66 +190,32 @@ Then open `.env` and add your Anthropic API key. The agent reads the CV file set
 
 ## Usage
 
-**The web app:**
-
 ```bash
-streamlit run app.py
+streamlit run app.py          # the web app
+python -m job_agent.cli       # the CLI chat
 ```
 
-- **Chat** - the agent. Under each answer, "How the agent worked" lists every step, live
-  while it works, and the answer's cost. Hebrew messages are shown right to left.
-- **Job tracker** - the saved jobs, filtered by status or company. Change a status, add a
-  note, or add a job by hand (for example, one I applied to by email).
-- **Scan** - scan the company job boards by level and title words, and save positions.
-  New positions and saved ones are marked.
-- **Companies** - both company lists. Add a company by name or by its job board link,
-  confirm it, or remove one.
+CLI commands: `/paste` sends a text with several lines, such as a job description (end
+it with a line that says `/end`), `/jobs` shows the saved jobs (`/jobs applied` shows one
+status), `/reset` starts a new conversation, `/stats` shows usage so far, `/help` shows
+the commands, `/exit` quits.
 
-Only the chat calls the Claude API. The other pages call the tools' functions directly,
-so they cost nothing.
-
-**The CLI:**
-
-```bash
-python -m job_agent.cli
-```
-
-Commands: `/paste` sends a text with several lines, such as a job description (end it
-with a line that says `/end`), `/jobs` shows the saved jobs (`/jobs applied` shows one
-status; no API call), `/reset` starts a new conversation, `/stats` shows usage so far,
-`/help` shows the commands, `/exit` quits. Each step is printed with an `[agent]` prefix,
-and each answer ends with its API calls, tokens and estimated cost.
-
-**Costs:** the default model is the cheapest (`claude-haiku-5-5`); set `ANTHROPIC_MODEL`
-in `.env` for another one. A web search costs $0.01 on top of tokens, and a request may
-run at most 2 of them. Use `/reset` (or "New conversation") when you switch topics, so
-old search results are not sent again.
+**Costs:** only the chat calls the Claude API; the app's other pages are free. The default
+model is the cheapest (`claude-haiku-5-5`); set `ANTHROPIC_MODEL` in `.env` for another
+one. A web search costs $0.01 on top of tokens, and a request may run at most 2 of them.
+Start a new conversation when you switch topics, so old search results are not sent again.
 
 ## Demo mode
 
-```bash
-python -m job_agent.cli --demo       # in the terminal: press Enter to ask each question
-streamlit run app.py -- --demo       # in the web app: press the button
-```
-
-Demo mode replays one real, recorded conversation with Noa, a fake CS student
-([`sample_data/sample_cv.txt`](sample_data/sample_cv.txt)): the agent reads her CV,
-scans the 86 company job boards, compares two jobs with her CV, saves the better one,
-and marks it as applied. No API key is needed, nothing is spent, and nothing goes online.
-
-Like a flight simulator replaying a recorded flight, the cockpit is real and only the
-view outside comes from the recording ([`job_agent/demo.py`](job_agent/demo.py)):
-
-- **Recorded** - only what comes from outside the computer: Claude's answers, in order,
-  and what the job boards returned
-  ([`sample_data/demo_recording.json`](sample_data/demo_recording.json), December 2026).
-- **Run for real** - the agent loop, the tools, the safety limits, the step log, and a
-  fresh database in a temporary folder. Your own CV, database and log are never touched.
-
-The demo answers only its recorded questions, since Claude's recorded answers fit only
-those. A test replays the recording on every push, so a code change that breaks the
-agent is caught. To record it again (real API calls, about $0.02; it asks first):
-`python -m job_agent.demo record`.
+The demo (the command at the top) replays one real, recorded conversation with Noa, a fake
+CS student ([`sample_cv.txt`](sample_data/sample_cv.txt)): the agent reads her CV, scans
+the 86 job boards, compares two jobs with her CV, saves the better one and marks it as
+applied. Only what comes from outside the computer is recorded - Claude's answers and what
+the job boards returned ([`demo_recording.json`](sample_data/demo_recording.json)). The
+agent loop, the tools, the limits and a fresh temporary database run for real
+([`demo.py`](job_agent/demo.py)). It needs no API key, goes nowhere online, and answers
+only its recorded questions. A test replays it on every push, and
+`python -m job_agent.demo record` records it again (about $0.02).
 
 ## Tests
 
@@ -255,17 +237,6 @@ Python the project supports (3.12) and the newest (3.14)
 
 Python 3.12+ · Anthropic Python SDK (tool use, structured outputs, prompt caching) ·
 pydantic · SQLite · pypdf · Streamlit · pytest · GitHub Actions
-
-## Roadmap
-
-- [x] Project setup
-- [x] Basic chat with the Claude API
-- [x] Agent loop + `read_cv` tool
-- [x] Job tools: web search, web fetch, `analyze_match`
-- [x] Job boards: Comeet and Greenhouse adapters, company lists and scan
-- [x] Job tracker (SQLite)
-- [x] Streamlit UI
-- [x] Tests, limits, demo mode, architecture diagram
 
 ## License
 
