@@ -233,37 +233,55 @@ class ScanResult:
     companies: int = 0
     matches: list[tuple[str, PositionSummary]] = field(default_factory=list)  # (company, position)
     failed: list[tuple[str, str]] = field(default_factory=list)  # (company, why)
-    # Technical positions at this level that the title words left out. Shown to
-    # Claude, so it can see when it narrowed too much.
-    left_out_by_words: int = 0
+    # Technical positions at this level without the title words. When the whole
+    # list is short, they are listed too, after the matches: the words then only
+    # decide the order, so no job is lost because its title leaves out a word.
+    others: list[tuple[str, PositionSummary]] = field(default_factory=list)
 
     def to_text(self) -> str:
         if self.companies == 0:
             return "There are no companies on the lists yet. The user can add companies by name."
         where = f" in {config.JOB_COUNTRY}" if config.JOB_COUNTRY else ""
         words = f", title words: {', '.join(self.title_words)}" if self.title_words else ""
-        matches = sorted(self.matches, key=lambda match: match[1].updated, reverse=True)
+        matches = _newest_first(self.matches)
         limit = config.SCAN_MAX_LISTED
         lines = [
             f"Scanned the job boards of {self.companies} companies for open technical "
-            f"positions{where} (level: {self.level}{words}).",
-            f"Found {len(matches)} (all of them are open), newest first:",
-            *[f"{company} | {position.line()}" for company, position in matches[:limit]],
+            f"positions{where} (level: {self.level}{words}). All of them are open now, "
+            "whatever their date.",
+            f"Found {len(matches)}" + (" with the title words" if self.title_words else "") + ", newest first:",
+            *[_line(match) for match in matches[:limit]],
         ]
         if len(matches) > limit:
             lines.append(
                 f"... and {len(matches) - limit} more. To see others, scan again with a "
                 "level or title_words that match the user's request."
             )
-        if self.left_out_by_words:
+        if self.others and len(matches) + len(self.others) <= limit:
+            lines += [
+                "",
+                f"Other technical positions at this level ({len(self.others)}), without the "
+                "title words - titles often leave out the area, so check them too:",
+                *[_line(other) for other in _newest_first(self.others)],
+            ]
+        elif self.others:
             lines.append(
-                f"Note: {self.left_out_by_words} other technical positions at this level do not "
+                f"Note: {len(self.others)} other technical positions at this level do not "
                 "have these title words. Titles often leave out the area or the language, so "
                 "if few positions were found, scan again with broader words or none."
             )
         if self.failed:
             lines.append("Could not read: " + "; ".join(f"{name} ({why})" for name, why in self.failed))
         return "\n".join(lines)
+
+
+def _newest_first(matches: list[tuple[str, PositionSummary]]) -> list[tuple[str, PositionSummary]]:
+    return sorted(matches, key=lambda match: match[1].updated, reverse=True)
+
+
+def _line(match: tuple[str, PositionSummary]) -> str:
+    company, position = match
+    return f"{company} | {position.line()}"
 
 
 def _read_board(company: Company) -> CompanyPositions:
@@ -292,6 +310,6 @@ def scan(level: str = "any", title_words: list[str] | None = None) -> ScanResult
                 if fits(position, level, title_words):
                     result.matches.append((company.name, position))
                 elif title_words and fits(position, level):
-                    result.left_out_by_words += 1
+                    result.others.append((company.name, position))
     logger.info("Scan: %d companies, %d matches", result.companies, len(result.matches))
     return result

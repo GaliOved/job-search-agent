@@ -241,24 +241,48 @@ def test_scan_with_other_title_words(web, lists):
 
     text = execute_tool("scan_companies", {"title_words": ["QA"]}).content
 
-    assert "QA Automation Engineer" in text
-    assert "Junior Developer" not in text
+    # A short list is shown in full: the title words only put matches first.
+    assert text.index("QA Automation Engineer") < text.index("Other technical positions")
+    assert text.index("Other technical positions") < text.index("Junior Developer")
 
 
-def test_scan_tells_how_many_positions_the_title_words_left_out(web, lists):
+SIMILARWEB_JOBS = (
+    ("Junior Python Developer", "Tel Aviv"),
+    ("Junior Backend Engineer", "Tel Aviv"),  # may need Python too, but does not say so
+    ("Junior Data Analyst", "Tel Aviv"),
+    ("Senior Python Developer", "Tel Aviv"),  # another level: never listed
+)
+
+
+def test_short_scan_lists_positions_without_the_title_words_too(web, lists):
     lists(Company("Similarweb", "Greenhouse", "https://job-boards.greenhouse.io/similarweb"))
-    web.pages[f"{GH_API}/similarweb/jobs"] = (200, gh_jobs(
-        "Similarweb",
-        ("Junior Python Developer", "Tel Aviv"),
-        ("Junior Backend Engineer", "Tel Aviv"),  # may need Python too, but does not say so
-        ("Junior Data Analyst", "Tel Aviv"),
-        ("Senior Python Developer", "Tel Aviv"),  # another level: not counted
-    ))
+    web.pages[f"{GH_API}/similarweb/jobs"] = (200, gh_jobs("Similarweb", *SIMILARWEB_JOBS))
+
+    text = execute_tool("scan_companies", {"level": "entry", "title_words": ["python"]}).content
+
+    assert "Found 1 with the title words" in text
+    assert "Other technical positions at this level (2)" in text
+    for title in ("Junior Python Developer", "Junior Backend Engineer", "Junior Data Analyst"):
+        assert title in text
+    assert "Senior Python Developer" not in text
+
+
+def test_long_scan_only_tells_how_many_the_title_words_left_out(web, lists, monkeypatch):
+    monkeypatch.setattr(config, "SCAN_MAX_LISTED", 2)
+    lists(Company("Similarweb", "Greenhouse", "https://job-boards.greenhouse.io/similarweb"))
+    web.pages[f"{GH_API}/similarweb/jobs"] = (200, gh_jobs("Similarweb", *SIMILARWEB_JOBS))
 
     text = execute_tool("scan_companies", {"level": "entry", "title_words": ["python"]}).content
 
     assert "Junior Python Developer" in text
+    assert "Junior Backend Engineer" not in text
     assert "Note: 2 other technical positions at this level" in text
+
+
+def test_scan_says_its_positions_are_open_whatever_their_date(web, lists):
+    lists(Company("Similarweb", "Greenhouse", "https://job-boards.greenhouse.io/similarweb"))
+    web.pages[f"{GH_API}/similarweb/jobs"] = (200, gh_jobs("Similarweb", ("Data Engineer", "Tel Aviv")))
+    assert "open now, whatever their date" in execute_tool("scan_companies", {}).content
 
 
 def test_scan_without_title_words_has_no_note(web, lists):
