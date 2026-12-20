@@ -21,7 +21,7 @@ from anthropic.types import (
 )
 
 from job_agent import config
-from job_agent.agent import SYSTEM_PROMPT, AgentStop, estimate_cost, run_agent
+from job_agent.agent import AgentStop, estimate_cost, run_agent, system_prompt
 from job_agent.matching import MatchAnalysis
 from job_agent.tools import TOOLS
 
@@ -142,7 +142,7 @@ def test_request_sends_tools_system_prompt_and_settings():
     request = client.messages.requests[0]
     assert request["model"] == config.MODEL
     assert request["tools"] == TOOLS
-    assert request["system"] == SYSTEM_PROMPT
+    assert request["system"] == system_prompt()
     assert request["thinking"] == {"type": "adaptive", "display": config.THINKING_DISPLAY}
 
 
@@ -391,3 +391,9 @@ def test_analyze_match_cost_is_added_to_the_request():
     assert result.text == "Score 7/10."
     assert (result.input_tokens, result.output_tokens) == (1200, 340)  # 2 agent calls + 1 tool call
     assert result.tool_calls == 1
+
+
+def test_system_prompt_includes_todays_date():
+    from datetime import date
+
+    assert "2026-12-20" in system_prompt(date(2026, 12, 20))
