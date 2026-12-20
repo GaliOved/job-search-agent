@@ -9,6 +9,8 @@ all of it with every request. The agent loop (agent.py) adds Claude's tool
 calls and their results to the same list.
 """
 
+from collections.abc import Callable
+
 import anthropic
 from anthropic.types import MessageParam
 
@@ -17,10 +19,26 @@ from job_agent.agent import AgentResult, run_agent
 from job_agent.logs import setup_logging
 from job_agent.tools import display_path
 
+PASTE_END = "/end"
+
 HELP_TEXT = (
-    "Commands: /reset - start a new conversation, /stats - show usage so far, "
+    "Commands: /paste - send a text with several lines (a job description), "
+    "/reset - start a new conversation, /stats - show usage so far, "
     "/help - show this, /exit - quit"
 )
+
+
+def read_paste(read_line: Callable[[], str] = input) -> str:
+    """Read a pasted text with several lines, up to a line that says /end.
+
+    input() reads only one line, so without this, a pasted job description
+    would arrive as many separate requests - one per line.
+    """
+    print(f"Paste the text. Your question can be the first line. Then type {PASTE_END} on its own line.")
+    lines = []
+    while (line := read_line()).strip() != PASTE_END:
+        lines.append(line)
+    return "\n".join(lines).strip()
 
 
 def describe_api_error(error: anthropic.APIError) -> str:
@@ -99,7 +117,12 @@ def run_chat() -> None:
 
         if not user_input:
             continue
-        if user_input == "/exit":
+        if user_input == "/paste":
+            user_input = read_paste()
+            if not user_input:
+                print("Nothing was pasted.")
+                continue
+        elif user_input == "/exit":
             break
         if user_input == "/help":
             print(HELP_TEXT)

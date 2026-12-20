@@ -100,8 +100,10 @@ Start the chat (with the virtual environment active):
 python -m job_agent.cli
 ```
 
-Type a message in Hebrew or English. Commands: `/reset` starts a new conversation,
-`/stats` shows usage so far, `/help` shows the commands, `/exit` quits.
+Type a message in Hebrew or English. Commands: `/paste` sends a text with several
+lines, such as a job description (end it with a line that says `/end`), `/reset`
+starts a new conversation, `/stats` shows usage so far, `/help` shows the commands,
+`/exit` quits.
 
 While the agent works, each step is printed with an `[agent]` prefix. After each answer
 the chat shows how many API calls, tool calls and tokens were used, and an estimated cost
