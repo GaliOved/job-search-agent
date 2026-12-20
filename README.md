@@ -109,9 +109,11 @@ the chat shows how many API calls, tool calls and tokens were used, and an estim
 The default model is the cheapest one (`claude-haiku-5-5`); to use another model,
 set `ANTHROPIC_MODEL` in `.env`.
 
-Each web search costs $0.01 on top of tokens, and a request may run at most 3 of them.
-Search results stay in the conversation and are sent again with every later message,
-so `/reset` when you switch to a new topic.
+Each web search costs $0.01 on top of tokens, and a request may run at most 2 of them.
+Search results stay in the conversation and are sent again with every later call, so
+the agent uses **prompt caching**: the server keeps the start of each request for 5
+minutes, and re-sending it costs 10x less than normal input. Still, `/reset` when you
+switch to a new topic.
 
 ## Tests
 

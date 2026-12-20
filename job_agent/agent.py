@@ -105,16 +105,29 @@ class AgentResult:
     tool_calls: int = 0  # client tools run by this program
     web_searches: int = 0
     web_fetches: int = 0
-    input_tokens: int = 0
+    input_tokens: int = 0  # input not covered by the prompt cache
+    cache_write_tokens: int = 0  # input saved to the cache
+    cache_read_tokens: int = 0  # input read from the cache (10x cheaper)
     output_tokens: int = 0
     cost_usd: float | None = 0.0  # None if the model's price is unknown
 
-    def add_usage(self, input_tokens: int, output_tokens: int) -> None:
+    @property
+    def total_input_tokens(self) -> int:
+        return self.input_tokens + self.cache_write_tokens + self.cache_read_tokens
+
+    def add_usage(
+        self, input_tokens: int, output_tokens: int, cache_write: int = 0, cache_read: int = 0
+    ) -> None:
         """Add tokens and update the cost estimate."""
         self.input_tokens += input_tokens
         self.output_tokens += output_tokens
+        self.cache_write_tokens += cache_write
+        self.cache_read_tokens += cache_read
         self.cost_usd = estimate_cost(
-            config.MODEL, self.input_tokens, self.output_tokens, self.web_searches
+            config.MODEL, self.input_tokens, self.output_tokens,
+            cache_write_tokens=self.cache_write_tokens,
+            cache_read_tokens=self.cache_read_tokens,
+            web_searches=self.web_searches,
         )
 
 
@@ -144,9 +157,9 @@ def run_agent(
     cost = "cost unknown" if result.cost_usd is None else f"~${result.cost_usd:.6f}"
     logger.info(
         "Finished (%s): %d API calls, %d tool calls, %d web searches, "
-        "%d in / %d out tokens, %s",
+        "%d in (%d from cache) / %d out tokens, %s",
         result.stop, result.api_calls, result.tool_calls, result.web_searches,
-        result.input_tokens, result.output_tokens, cost,
+        result.total_input_tokens, result.cache_read_tokens, result.output_tokens, cost,
     )
     return result
 
@@ -160,8 +173,13 @@ def _agent_loop(client: anthropic.Anthropic, messages: list[MessageParam]) -> Ag
     while True:
         response = _call_claude(client, messages)
         result.api_calls += 1
-        _count_server_tools(result, response.usage)
-        result.add_usage(response.usage.input_tokens, response.usage.output_tokens)
+        usage = response.usage
+        _count_server_tools(result, usage)
+        result.add_usage(
+            usage.input_tokens, usage.output_tokens,
+            cache_write=usage.cache_creation_input_tokens or 0,
+            cache_read=usage.cache_read_input_tokens or 0,
+        )
         _log_response(result.api_calls, response)
 
         tool_uses = [block for block in response.content if block.type == "tool_use"]
@@ -272,6 +290,12 @@ def _call_claude(client: anthropic.Anthropic, messages: list[MessageParam]) -> M
         messages=messages,
         thinking={"type": "adaptive", "display": config.THINKING_DISPLAY},
         output_config={"effort": config.EFFORT},
+        # Prompt caching: the server keeps the start of the request (tools,
+        # system prompt, history so far) for 5 minutes. The next call sends the
+        # same start again, and reading it from the cache costs 10x less than
+        # normal input. This matters in the loop: every call re-sends the whole
+        # conversation, including long search results and fetched pages.
+        cache_control={"type": "ephemeral"},
     )
 
 
@@ -345,14 +369,23 @@ def get_sources(response: Message) -> list[tuple[str, str]]:
 
 
 def estimate_cost(
-    model: str, input_tokens: int, output_tokens: int, web_searches: int = 0
+    model: str,
+    input_tokens: int,
+    output_tokens: int,
+    cache_write_tokens: int = 0,
+    cache_read_tokens: int = 0,
+    web_searches: int = 0,
 ) -> float | None:
     """Estimate the cost in USD, or return None if the model's price is unknown."""
     prices = config.PRICES_PER_MILLION_TOKENS.get(model)
     if prices is None:
         return None
-    input_price, output_price = prices
-    tokens_cost = (input_tokens * input_price + output_tokens * output_price) / 1_000_000
+    tokens_cost = (
+        input_tokens * prices.input
+        + output_tokens * prices.output
+        + cache_write_tokens * prices.cache_write
+        + cache_read_tokens * prices.cache_read
+    ) / 1_000_000
     return tokens_cost + web_searches * config.WEB_SEARCH_PRICE_USD
 
 
@@ -363,8 +396,10 @@ def _log_response(number: int, response: Message) -> None:
     """Log what Claude did in one response, block by block."""
     usage = response.usage
     logger.info(
-        "API call %d: stop_reason=%s, tokens %d in / %d out",
-        number, response.stop_reason, usage.input_tokens, usage.output_tokens,
+        "API call %d: stop_reason=%s, tokens %d in (cache: %d read, %d written) / %d out",
+        number, response.stop_reason, usage.input_tokens,
+        usage.cache_read_input_tokens or 0, usage.cache_creation_input_tokens or 0,
+        usage.output_tokens,
     )
     blocks = response.content
     for index, block in enumerate(blocks):

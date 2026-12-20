@@ -6,6 +6,7 @@ To change the model or a limit, change it here or in .env - never anywhere else.
 
 import os
 from pathlib import Path
+from typing import NamedTuple
 
 from dotenv import load_dotenv
 
@@ -59,7 +60,7 @@ MAX_PAUSE_CONTINUATIONS = 3
 # --- Web tools (they run on Anthropic's servers, not on this computer) -----
 
 # Web search costs extra for every search (see WEB_SEARCH_PRICE_USD).
-WEB_SEARCH_MAX_USES = 3  # per request
+WEB_SEARCH_MAX_USES = 2  # per request; each search adds ~9K tokens of results
 
 # Search results are localized to Israel. (The country code "IL" is rejected
 # by the API as unsupported, so the location is given as a city and time zone.)
@@ -77,13 +78,22 @@ WEB_FETCH_BLOCKED_DOMAINS = ["linkedin.com", "indeed.com", "glassdoor.com"]
 
 # --- Cost estimates ------------------------------------------------------
 
-# USD per 1 million tokens: (input, output). Used only to show cost estimates;
-# the real bill is in the Claude Console. Prices as of Dec 2026 - see
+class Prices(NamedTuple):
+    """USD per 1 million tokens of each kind."""
+
+    input: float
+    output: float
+    cache_write: float  # input saved to the prompt cache (5-minute lifetime)
+    cache_read: float  # input read back from the cache - the cheap part
+
+
+# Used only to show cost estimates; the real bill is in the Claude Console.
+# Prices as of Dec 2026 - see
 # https://platform.claude.com/docs/en/about-claude/pricing
 PRICES_PER_MILLION_TOKENS = {
-    "claude-haiku-5-5": (0.10, 0.50),  # for prompts up to 100K tokens
-    "claude-sonnet-5-5": (2.00, 10.00),
-    "claude-opus-5-5": (4.00, 20.00),
+    "claude-haiku-5-5": Prices(0.10, 0.50, 0.125, 0.01),  # prompts up to 100K tokens
+    "claude-sonnet-5-5": Prices(2.00, 10.00, 2.50, 0.10),
+    "claude-opus-5-5": Prices(4.00, 20.00, 5.00, 0.20),
 }
 
 # Web search is billed per search, on top of tokens: $10 per 1,000 searches.

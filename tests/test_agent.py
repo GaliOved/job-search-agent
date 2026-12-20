@@ -50,7 +50,10 @@ class FakeClient:
         self.messages = FakeMessages(responses)
 
 
-def response(*blocks, stop_reason, input_tokens=100, output_tokens=20, web_searches=0):
+def response(
+    *blocks, stop_reason, input_tokens=100, output_tokens=20, web_searches=0,
+    cache_write=None, cache_read=None,
+):
     server_tool_use = None
     if web_searches:
         server_tool_use = ServerToolUsage(web_search_requests=web_searches, web_fetch_requests=0)
@@ -63,7 +66,8 @@ def response(*blocks, stop_reason, input_tokens=100, output_tokens=20, web_searc
         stop_reason=stop_reason,
         stop_sequence=None,
         usage=Usage(
-            input_tokens=input_tokens, output_tokens=output_tokens, server_tool_use=server_tool_use
+            input_tokens=input_tokens, output_tokens=output_tokens, server_tool_use=server_tool_use,
+            cache_creation_input_tokens=cache_write, cache_read_input_tokens=cache_read,
         ),
     )
 
@@ -144,6 +148,7 @@ def test_request_sends_tools_system_prompt_and_settings():
     assert request["tools"] == TOOLS
     assert request["system"] == system_prompt()
     assert request["thinking"] == {"type": "adaptive", "display": config.THINKING_DISPLAY}
+    assert request["cache_control"] == {"type": "ephemeral"}  # prompt caching is on
 
 
 def test_runs_a_tool_and_sends_the_result_back():
@@ -397,3 +402,21 @@ def test_system_prompt_includes_todays_date():
     from datetime import date
 
     assert "2026-12-20" in system_prompt(date(2026, 12, 20))
+
+
+def test_cache_tokens_are_counted_at_their_own_prices():
+    client = FakeClient(
+        response(text("Hi!"), stop_reason="end_turn",
+                 input_tokens=100, output_tokens=20, cache_write=1000, cache_read=5000)
+    )
+
+    result = run_agent(client, [], "Hello")
+
+    assert (result.cache_write_tokens, result.cache_read_tokens) == (1000, 5000)
+    assert result.total_input_tokens == 6100
+    prices = config.PRICES_PER_MILLION_TOKENS[config.MODEL]
+    expected = (100 * prices.input + 20 * prices.output
+                + 1000 * prices.cache_write + 5000 * prices.cache_read) / 1_000_000
+    assert result.cost_usd == pytest.approx(expected)
+    # Reading from the cache is much cheaper than sending the same tokens again.
+    assert prices.cache_read < prices.input / 5

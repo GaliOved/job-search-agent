@@ -66,7 +66,10 @@ def usage_line(result: AgentResult, cost_text: str) -> str:
         parts.append(f"{result.web_searches} web searches")
     if result.web_fetches:
         parts.append(f"{result.web_fetches} pages fetched")
-    tokens = f"tokens: {result.input_tokens} in / {result.output_tokens} out"
+    tokens = (
+        f"tokens: {result.total_input_tokens} in ({result.cache_read_tokens} from cache) "
+        f"/ {result.output_tokens} out"
+    )
     return f"[{', '.join(parts)} | {tokens} | {cost_text}]"
 
 
