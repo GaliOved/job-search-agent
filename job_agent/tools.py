@@ -391,8 +391,8 @@ def save_job(
             message = f"This job was already saved as #{job.id} (status: {job.status}). Nothing changed."
         if not job.description:
             return message + (
-                " No posting text is saved: that is fine for tracking, but ranking the job or "
-                "writing a cover letter for it needs the text."
+                " No posting text is saved: that is fine for tracking, but ranking the job "
+                "needs the text."
             )
         from_board = read_from_board and (result.created or "posting text" in result.changes)
         return message + " Its posting text is saved" + (" (read from the job board)." if from_board else ".")

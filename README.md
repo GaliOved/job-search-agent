@@ -99,7 +99,6 @@ question ──► send the conversation + the tool list to Claude
     SQL. The database enforces its own rules - `NOT NULL`, `CHECK` (only the five
     statuses, scores 1-10), `UNIQUE` links and foreign keys - and every change runs in a
     transaction: all of it is saved, or none of it.
-  - `draft_cover_letter` - a tailored cover letter based only on facts from my CV
 - **Limits:** a maximum number of steps and a cost limit per request - *done*
 - **Transparency:** every agent step is logged (which tool, why, and a result summary) - *done*
 - **Demo mode:** replays a recorded session, so anyone can see the agent work without an API key.
@@ -108,7 +107,7 @@ question ──► send the conversation + the tool list to Claude
 
 - The agent **never** applies to jobs or sends messages. It only suggests; I decide.
   It changes the job tracker only when I ask, and never assumes I applied somewhere.
-- Cover letters use only facts from my CV. The agent must never invent experience or skills.
+- The agent never invents experience or skills: facts about me come only from my CV.
 - No scraping of sites that forbid it. Pages are read with Claude's web fetch tool,
   which respects each site's `robots.txt` and only fetches URLs that already appeared in
   the conversation, or with `read_job_posting` (below). LinkedIn, Indeed and Glassdoor
@@ -193,7 +192,6 @@ one in `private/`.
 - [x] Agent loop + `read_cv` tool
 - [x] Job tools: web search, web fetch, `analyze_match`
 - [x] Job tracker (SQLite)
-- [ ] Cover letter drafting
 - [ ] Streamlit UI
 - [ ] Tests, limits, demo mode, architecture diagram
 
