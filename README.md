@@ -37,15 +37,22 @@ question ──► send the conversation + the tool list to Claude
   config, so Claude can't make the agent read any other file.
 - **Every step is logged**, on screen and in `private/agent.log`: what Claude is thinking,
   which tool it calls and why, and a summary of the result.
+- **Two kinds of tools:** *client tools* (`read_cv`, `analyze_match`) run on my computer,
+  inside the loop above. *Server tools* (`web_search`, `web_fetch`) run on Anthropic's
+  servers: their calls and results arrive already inside Claude's response. A long
+  server-tool turn can come back as `pause_turn`, and the loop sends it back to continue.
 
 ## Planned features
 
 - **Chat interface:** a CLI first, then a Streamlit web UI with a job tracker table.
 - **Tools the agent can call:**
   - `read_cv` - extract text from my CV (PDF or plain text) - *done*
-  - `search_jobs` - search the web for job postings
-  - `get_job_details` - get the full text of a posting (from a URL or pasted text)
+  - `web_search` - search the web for job postings (Claude's built-in web search tool) - *done*
+  - `web_fetch` - read a posting from its URL (Claude's built-in web fetch tool); pasting
+    the posting into the chat always works as a fallback - *done*
   - `analyze_match` - score a job against my CV (1-10), with matching and missing skills
+    and what to emphasize. A separate request with structured outputs, validated by
+    pydantic - *done*
   - `save_job` / `list_jobs` / `update_status` - a job tracker in SQLite
   - `draft_cover_letter` - a tailored cover letter based only on facts from my CV
 - **Limits:** a maximum number of steps and a cost limit per request - *done*
@@ -56,7 +63,12 @@ question ──► send the conversation + the tool list to Claude
 
 - The agent **never** applies to jobs or sends messages. It only suggests; I decide.
 - Cover letters use only facts from my CV. The agent must never invent experience or skills.
-- The web search respects site terms: no scraping of sites that forbid it (such as LinkedIn).
+- No scraping of sites that forbid it. Pages are read only with Claude's web fetch tool,
+  which respects each site's `robots.txt` and only fetches URLs that already appeared in
+  the conversation. LinkedIn, Indeed and Glassdoor are blocked for fetching; their links
+  can still appear in search results, for me to open myself.
+- Web pages and job postings are treated as data: the agent is told to ignore any
+  instructions inside them (prompt injection).
 - The API key lives in `.env`, and all personal data (real CV, job database, logs) lives in
   `private/`. Both are in `.gitignore`.
 
@@ -97,6 +109,10 @@ the chat shows how many API calls, tool calls and tokens were used, and an estim
 The default model is the cheapest one (`claude-haiku-5-5`); to use another model,
 set `ANTHROPIC_MODEL` in `.env`.
 
+Each web search costs $0.01 on top of tokens, and a request may run at most 3 of them.
+Search results stay in the conversation and are sent again with every later message,
+so `/reset` when you switch to a new topic.
+
 ## Tests
 
 ```bash
@@ -110,7 +126,7 @@ The tests use a fake Claude client, so they make no API calls and cost nothing.
 - [x] Project setup
 - [x] Basic chat with the Claude API
 - [x] Agent loop + `read_cv` tool
-- [ ] Job tools: `search_jobs`, `get_job_details`, `analyze_match`
+- [x] Job tools: web search, web fetch, `analyze_match`
 - [ ] Job tracker (SQLite)
 - [ ] Cover letter drafting
 - [ ] Streamlit UI
