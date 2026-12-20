@@ -77,13 +77,28 @@ question ──► send the conversation + the tool list to Claude
     board from its name, for free. If that fails, the agent finds the board with one web
     search. The user confirms what was found before `add_company` saves it, and the saved
     name comes from the job board, not from the model. The user's list is private
-    (`private/companies.json`) - *done*
+    (in the database, below) - *done*
   - **Finding jobs works in two steps:** the agent scans the company boards and searches the
     web, checks each search result with `read_job_posting` and lists only the postings that
     are still open, plus fitting open positions at companies whose posting has closed. It ranks them with `analyze_match`
     only when asked, because each analysis costs tokens. A job text can always be pasted
     with `/paste`.
-  - `save_job` / `list_jobs` / `update_status` - a job tracker in SQLite
+  - **Job tracker** (`save_job` / `list_jobs` / `update_status`, in
+    [`database.py`](job_agent/database.py)): my own list of jobs, each with a status -
+    interesting, applied, interview, rejected or offer - and a timeline of its status
+    changes. Any job can be saved: one the agent found, a pasted posting, or only a title
+    and a company, for a job I applied to somewhere the agent can't reach. The agent saves
+    or changes a job only when I ask, and the status comes from what I said. For a Comeet
+    or Greenhouse link, the program reads the posting text itself (free), instead of the
+    model copying it (output tokens). Every `analyze_match` result is saved, and the
+    tracker shows the latest score, so a score is always computed by the code. Scans mark
+    positions that no earlier scan saw (`NEW`) and positions I already saved. `/jobs`
+    shows the tracker with no API call - *done*
+  - **The database:** one SQLite file in `private/` (Python's built-in `sqlite3`, no
+    server). Every query is parameterized (`?` placeholders), so a job title can't inject
+    SQL. The database enforces its own rules - `NOT NULL`, `CHECK` (only the five
+    statuses, scores 1-10), `UNIQUE` links and foreign keys - and every change runs in a
+    transaction: all of it is saved, or none of it.
   - `draft_cover_letter` - a tailored cover letter based only on facts from my CV
 - **Limits:** a maximum number of steps and a cost limit per request - *done*
 - **Transparency:** every agent step is logged (which tool, why, and a result summary) - *done*
@@ -92,6 +107,7 @@ question ──► send the conversation + the tool list to Claude
 ## Safety and privacy
 
 - The agent **never** applies to jobs or sends messages. It only suggests; I decide.
+  It changes the job tracker only when I ask, and never assumes I applied somewhere.
 - Cover letters use only facts from my CV. The agent must never invent experience or skills.
 - No scraping of sites that forbid it. Pages are read with Claude's web fetch tool,
   which respects each site's `robots.txt` and only fetches URLs that already appeared in
@@ -144,9 +160,9 @@ python -m job_agent.cli
 ```
 
 Type a message in Hebrew or English. Commands: `/paste` sends a text with several
-lines, such as a job description (end it with a line that says `/end`), `/reset`
-starts a new conversation, `/stats` shows usage so far, `/help` shows the commands,
-`/exit` quits.
+lines, such as a job description (end it with a line that says `/end`), `/jobs` shows
+the saved jobs (`/jobs applied` shows one status; no API call), `/reset` starts a new
+conversation, `/stats` shows usage so far, `/help` shows the commands, `/exit` quits.
 
 While the agent works, each step is printed with an `[agent]` prefix. After each answer
 the chat shows how many API calls, tool calls and tokens were used, and an estimated cost
@@ -166,7 +182,9 @@ switch to a new topic.
 pytest
 ```
 
-The tests use a fake Claude client, so they make no API calls and cost nothing.
+The tests use a fake Claude client and a fake internet, so they make no API calls and
+cost nothing. Each test gets its own empty database, so the tests never touch the real
+one in `private/`.
 
 ## Roadmap
 
@@ -174,7 +192,7 @@ The tests use a fake Claude client, so they make no API calls and cost nothing.
 - [x] Basic chat with the Claude API
 - [x] Agent loop + `read_cv` tool
 - [x] Job tools: web search, web fetch, `analyze_match`
-- [ ] Job tracker (SQLite)
+- [x] Job tracker (SQLite)
 - [ ] Cover letter drafting
 - [ ] Streamlit UI
 - [ ] Tests, limits, demo mode, architecture diagram

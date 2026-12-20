@@ -18,9 +18,11 @@ by hand, a few at a time, to save API credit (about 1.5 cents per run).
 For each CV, run the CLI with it and ask for jobs that fit the CV:
 
 ```bash
-CV_PATH=sample_data/sample_cv_senior_backend.txt python -m job_agent.cli
+CV_PATH=sample_data/sample_cv_senior_backend.txt DB_PATH=private/demo.db python -m job_agent.cli
 # then type: find me jobs that fit my CV
 ```
+
+`DB_PATH=private/demo.db` keeps the demo's jobs out of the real job tracker.
 
 What a good run shows:
 
