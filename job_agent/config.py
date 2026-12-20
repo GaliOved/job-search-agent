@@ -33,6 +33,23 @@ MAX_TOKENS = 2048
 # Thinking tokens are billed as output tokens, so "low" keeps a simple chat cheap.
 EFFORT = "low"
 
+# "summarized" returns a short, readable summary of the model's thinking, so the
+# log can show how the agent "thinks". It costs the same as hiding it ("omitted").
+THINKING_DISPLAY = "summarized"
+
+# --- Agent limits (safety and cost) ---------------------------------------
+
+# One user request may run at most this many tools. Stops endless tool loops.
+MAX_TOOL_CALLS_PER_REQUEST = 10
+
+# One user request stops once its estimated cost reaches this many USD.
+# Checked between API calls, so the last call can go slightly past it.
+MAX_COST_PER_REQUEST_USD = 0.05
+
+# Tool results longer than this are cut, so one huge file or web page cannot
+# fill the context (and the bill). 20,000 characters is about 5,000 tokens.
+MAX_TOOL_RESULT_CHARS = 20_000
+
 # --- Cost estimates ------------------------------------------------------
 
 # USD per 1 million tokens: (input, output). Used only to show cost estimates;
@@ -47,7 +64,11 @@ PRICES_PER_MILLION_TOKENS = {
 # --- Paths ---------------------------------------------------------------
 
 # Relative paths are resolved from the project root.
+# For tests and demos, set CV_PATH=sample_data/sample_cv.pdf (a fake CV).
 CV_PATH = PROJECT_ROOT / os.getenv("CV_PATH", "private/my_cv.pdf")
+
+# Each agent step is logged here. private/ is ignored by git.
+LOG_PATH = PROJECT_ROOT / "private" / "agent.log"
 
 
 def get_api_key() -> str:
