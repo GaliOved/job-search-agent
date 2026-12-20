@@ -217,8 +217,11 @@ def _http_get(url: str) -> tuple[int, str]:
     request = urllib.request.Request(url, headers={"User-Agent": config.JOB_BOARD_USER_AGENT})
     try:
         with urllib.request.urlopen(request, timeout=config.JOB_BOARD_TIMEOUT_SECONDS) as response:
-            if urlsplit(response.geturl()).netloc != host:
+            final = urlsplit(response.geturl())
+            if final.netloc != host:
                 raise JobBoardError(f"{host} redirected to another site, so the page was not read.")
+            if final.path in ("", "/") and urlsplit(url).path not in ("", "/"):
+                return 404, ""  # sent to the home page: the page no longer exists
             body = response.read(config.JOB_BOARD_MAX_PAGE_BYTES + 1)
             status = response.status
     except urllib.error.HTTPError as error:  # 404, 500... - the caller decides
@@ -398,6 +401,8 @@ def read_comeet(url: str) -> ReadResult:
     company_url = comeet_board_url(url)
     page = _get(url)
     if page is None:
+        if len(path) < 5:
+            raise JobBoardError("This company has no job board on Comeet (anymore).")
         return JobPosting("Comeet", url, is_open=False)
     if re.search(r"<title>[^<]*consent", page, re.IGNORECASE):
         # A person has to agree to something first. Agreeing is the user's

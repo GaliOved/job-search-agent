@@ -284,6 +284,20 @@ def test_http_get_refuses_a_redirect_to_another_site(monkeypatch):
         job_boards._http_get(COMEET_URL)
 
 
+def test_http_get_treats_a_redirect_to_the_home_page_as_not_found(monkeypatch):
+    # Comeet sends the page of a company that left it to its home page.
+    monkeypatch.setattr(
+        job_boards.urllib.request, "urlopen",
+        lambda request, timeout: FakeResponse(b"<html>home</html>", "https://www.comeet.com/"),
+    )
+    assert job_boards._http_get(COMEET_COMPANY_URL) == (404, "")
+
+
+def test_comeet_company_page_that_is_gone_is_a_clear_error(web):
+    with pytest.raises(JobBoardError, match="no job board on Comeet"):
+        read_posting(COMEET_COMPANY_URL)
+
+
 def test_http_get_returns_the_status_of_http_errors(monkeypatch):
     def not_found(request, timeout):
         raise urllib.error.HTTPError(COMEET_URL, 404, "Not Found", None, None)
