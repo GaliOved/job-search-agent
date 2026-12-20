@@ -1,5 +1,7 @@
 # job-search-agent
 
+[![Tests](https://github.com/GaliOved/job-search-agent/actions/workflows/tests.yml/badge.svg)](https://github.com/GaliOved/job-search-agent/actions/workflows/tests.yml)
+
 An AI agent that helps me with my job search. I chat with it in Hebrew or English
 (for example: *"find student developer jobs in central Israel that match my CV"*),
 and it decides by itself which tools to call, and in what order, until it can answer.
@@ -204,12 +206,18 @@ statistics.
 ## Tests
 
 ```bash
-pytest
+pytest                                     # all the tests
+pytest --cov=job_agent --cov-report=term   # and how much of the code they run
 ```
 
 The tests use a fake Claude client and a fake internet, so they make no API calls and
-cost nothing. The web app is tested without a browser, with Streamlit's `AppTest`. Each test gets its own empty database, so the tests never touch the real
-one in `private/`.
+cost nothing. The web app is tested without a browser, with Streamlit's `AppTest`.
+Each test gets its own empty database and log file, so the tests never touch the real
+ones in `private/`.
+
+About 260 tests run about 96% of the code. GitHub runs them on every push, on the
+oldest Python the project supports (3.12) and the newest (3.14)
+([workflow](.github/workflows/tests.yml)).
 
 ## Roadmap
 
