@@ -65,9 +65,20 @@ question ──► send the conversation + the tool list to Claude
   - **Only jobs in Israel:** the reader leaves out jobs located elsewhere. The filter is in
     code (`JOB_COUNTRY` in `config.py`), not only in the prompt, so it does not depend on
     the model remembering a rule - and a job abroad costs no tokens for its text - *done*
-  - **Finding jobs works in two steps:** the agent searches, checks each result with
-    `read_job_posting` and lists only the postings that are still open, plus fitting open
-    positions at companies whose posting has closed. It ranks them with `analyze_match`
+  - **Company lists and `scan_companies`:** web search returns many postings that have
+    already closed, but a company's own job board only shows open positions. So the agent
+    also scans the boards of a default list of companies (`default_companies.json`) and of
+    companies the user added. Reading the boards costs no API tokens: the code keeps only
+    positions in Israel with a word like "junior" or "student" in the title, and only that
+    short list goes to Claude - *done*
+  - **Adding a company by name:** `find_company` first guesses the company's Greenhouse
+    board from its name, for free. If that fails, the agent finds the board with one web
+    search. The user confirms what was found before `add_company` saves it, and the saved
+    name comes from the job board, not from the model. The user's list is private
+    (`private/companies.json`) - *done*
+  - **Finding jobs works in two steps:** the agent scans the company boards and searches the
+    web, checks each search result with `read_job_posting` and lists only the postings that
+    are still open, plus fitting open positions at companies whose posting has closed. It ranks them with `analyze_match`
     only when asked, because each analysis costs tokens. A job text can always be pasted
     with `/paste`.
   - `save_job` / `list_jobs` / `update_status` - a job tracker in SQLite
