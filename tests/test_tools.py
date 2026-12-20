@@ -10,7 +10,7 @@ from anthropic.types import Usage
 from pydantic import ValidationError
 
 from job_agent import config, tools
-from job_agent.matching import MatchAnalysis
+from job_agent.matching import MatchAnalysis, RequirementCheck, compute_score
 from job_agent.tools import ToolContext, ToolError, execute_tool, read_cv
 
 SAMPLE_CV = config.PROJECT_ROOT / "sample_data" / "sample_cv.pdf"
@@ -160,11 +160,21 @@ JOB = {
     "SQL and Docker. Experience with REST APIs is an advantage.",
 }
 
+def check(status, importance="required", requirement="Python"):
+    return RequirementCheck(
+        requirement=requirement, importance=importance, status=status,
+        evidence="" if status == "missing" else "Python (advanced)",
+    )
+
+
 ANALYSIS = MatchAnalysis(
-    score=8,
+    requirements=[
+        check("met", requirement="Python"),
+        check("met", requirement="SQL"),
+        check("missing", requirement="Docker"),
+        check("met", "advantage", requirement="REST APIs"),
+    ],
     summary="Strong Python and SQL; no Docker.",
-    matching_skills=["Python", "SQL", "REST APIs"],
-    missing_skills=["Docker"],
     what_to_emphasize=["Library Management API project"],
 )
 
@@ -194,7 +204,11 @@ def test_analyze_match_returns_the_analysis_and_counts_tokens(use_cv):
     outcome = execute_tool("analyze_match", JOB, ctx)
 
     assert not outcome.is_error
-    assert json.loads(outcome.content)["score"] == 8
+    report = json.loads(outcome.content)
+    # Computed by the code: earned 2+2+0+1 = 5 of 7 possible -> 1 + 9 * 5/7 = 7.4 -> 7
+    assert report["score"] == 7
+    assert report["how_the_score_was_computed"].startswith("Required: 2 met, 0 partial, 1 missing.")
+    assert len(report["requirements"]) == 4
     assert (ctx.input_tokens, ctx.output_tokens) == (900, 150)
     request = client.calls[0]
     assert request["output_format"] is MatchAnalysis
@@ -228,15 +242,39 @@ def test_analyze_match_api_error_is_an_error_result(use_cv):
     assert "analysis request failed" in outcome.content
 
 
-def test_analysis_score_must_be_between_1_and_10():
+@pytest.mark.parametrize(
+    ("checks", "expected"),
+    [
+        ([check("met")], 10),  # everything met
+        ([check("missing")], 1),  # nothing met
+        ([check("partial")], 6),  # 1 + 9 * 0.5 = 5.5 -> rounded half up to 6
+        # A required item counts double: missing it hurts more than missing an advantage.
+        ([check("met", "advantage"), check("missing")], 4),  # 1 + 9 * 1/3 = 4
+        ([check("met"), check("missing", "advantage")], 7),  # 1 + 9 * 2/3 = 7
+    ],
+)
+def test_compute_score(checks, expected):
+    assert compute_score(checks) == expected
+
+
+def test_same_checks_always_give_the_same_score():
+    assert len({compute_score(ANALYSIS.requirements) for _ in range(5)}) == 1
+
+
+def test_analysis_needs_at_least_one_requirement():
     with pytest.raises(ValidationError):
-        MatchAnalysis(**{**ANALYSIS.model_dump(), "score": 11})
+        MatchAnalysis(requirements=[], summary="", what_to_emphasize=[])
+
+
+def test_unknown_status_is_rejected():
+    with pytest.raises(ValidationError):
+        RequirementCheck(requirement="Python", importance="required", status="maybe", evidence="")
 
 
 def test_analyze_match_invalid_answer_is_an_error_result(use_cv):
     use_cv(SAMPLE_CV)
     try:
-        MatchAnalysis(**{**ANALYSIS.model_dump(), "score": 0})
+        MatchAnalysis(requirements=[], summary="", what_to_emphasize=[])
     except ValidationError as validation_error:
         error = validation_error
     outcome = execute_tool("analyze_match", JOB, ToolContext(fake_client(error=error)))

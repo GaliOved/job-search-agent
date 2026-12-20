@@ -131,8 +131,10 @@ def _read_pdf_text(path: Path) -> str:
 def analyze_match(job_title: str, company: str, job_description: str, ctx: ToolContext) -> str:
     """Compare one job with the CV and return the analysis as JSON text.
 
-    The CV is read from the file here, never taken from Claude, so the analysis
-    is based only on what the CV really says. See matching.py.
+    The model checks each requirement of the job against the CV, and the code
+    computes the score from those checks. The CV is read from the file here,
+    never taken from Claude, so the analysis is based only on what the CV
+    really says. See matching.py.
     """
     for name, value in (("job_title", job_title), ("company", company),
                         ("job_description", job_description)):
@@ -152,7 +154,7 @@ def analyze_match(job_title: str, company: str, job_description: str, ctx: ToolC
     except anthropic.APIError as error:
         raise ToolError(f"The analysis request failed: {error.message}") from error
     except ValidationError as error:
-        # The answer did not fit the form (e.g. a score of 11). Rare, because
+        # The answer did not fit the form (e.g. an unknown status). Rare, because
         # the API already enforces the schema; pydantic is the second check.
         raise ToolError(f"The analysis did not pass validation ({error.error_count()} errors).") from error
 
@@ -160,8 +162,12 @@ def analyze_match(job_title: str, company: str, job_description: str, ctx: ToolC
     analysis = response.parsed_output
     if analysis is None:
         raise ToolError(f"The analysis stopped early (stop_reason: {response.stop_reason}).")
-    logger.info("Match score: %d/10 for %s at %s", analysis.score, job_title, company)
-    return analysis.model_dump_json(indent=2)
+    report = matching.build_report(analysis)
+    logger.info(
+        "Match score: %d/10 for %s at %s (%s)", report.score, job_title, company,
+        report.how_the_score_was_computed.split(". A required")[0],
+    )
+    return report.model_dump_json(indent=2)
 
 
 # --- What Claude sees ------------------------------------------------------
@@ -183,8 +189,11 @@ CLIENT_TOOLS: list[ToolParam] = [
     {
         "name": "analyze_match",
         "description": (
-            "Score how well one job fits the user's CV (1-10), with matching skills, "
-            "missing skills and what to emphasize. The tool reads the CV by itself, "
+            "Score how well one job fits the user's CV, from 1 to 10. Each requirement "
+            "of the job is checked against the CV (met, partial or missing), and the "
+            "program computes the score from those checks with a fixed formula. Returns "
+            "the score, how it was computed, every requirement with its status and "
+            "evidence, and what to emphasize. The tool reads the CV by itself, "
             "so there is no need to call read_cv before it. "
             "Use it when the user wants to know whether a job fits them. Pass the "
             "FULL job description, exactly as fetched or pasted - do not summarize it."

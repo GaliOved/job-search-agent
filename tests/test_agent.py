@@ -22,7 +22,7 @@ from anthropic.types import (
 
 from job_agent import config
 from job_agent.agent import AgentStop, estimate_cost, run_agent, system_prompt
-from job_agent.matching import MatchAnalysis
+from job_agent.matching import MatchAnalysis, RequirementCheck
 from job_agent.tools import TOOLS
 
 SAMPLE_CV = config.PROJECT_ROOT / "sample_data" / "sample_cv.pdf"
@@ -376,8 +376,9 @@ def test_limit_with_a_waiting_server_tool_rolls_back(monkeypatch):
 
 def test_analyze_match_cost_is_added_to_the_request():
     analysis = MatchAnalysis(
-        score=7, summary="Good fit.", matching_skills=["Python"],
-        missing_skills=[], what_to_emphasize=["Projects"],
+        requirements=[RequirementCheck(requirement="Python", importance="required",
+                                       status="met", evidence="Python (advanced)")],
+        summary="Good fit.", what_to_emphasize=["Projects"],
     )
     job = {
         "job_title": "Backend Developer", "company": "Example",
