@@ -67,10 +67,12 @@ question ──► send the conversation + the tool list to Claude
     the model remembering a rule - and a job abroad costs no tokens for its text - *done*
   - **Company lists and `scan_companies`:** web search returns many postings that have
     already closed, but a company's own job board only shows open positions. So the agent
-    also scans the boards of a default list of companies (`default_companies.json`) and of
-    companies the user added. Reading the boards costs no API tokens: the code keeps only
-    positions in Israel with a word like "junior" or "student" in the title, and only that
-    short list goes to Claude - *done*
+    also scans the boards of a default list of 45 Israeli tech companies
+    (`default_companies.json`) and of companies the user added. The code keeps technical
+    positions in Israel - anything related to code, such as software, data, cyber or QA, at
+    any level - and the agent can narrow them by experience level (entry, mid, senior) or by
+    words in the title. Reading the boards costs no API tokens: only the matches go to
+    Claude - *done*
   - **Adding a company by name:** `find_company` first guesses the company's Greenhouse
     board from its name, for free. If that fails, the agent finds the board with one web
     search. The user confirms what was found before `add_company` saves it, and the saved
