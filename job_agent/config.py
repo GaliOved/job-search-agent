@@ -144,6 +144,21 @@ CV_PATH = PROJECT_ROOT / os.getenv("CV_PATH", "private/my_cv.pdf")
 # Each agent step is logged here. private/ is ignored by git.
 LOG_PATH = PROJECT_ROOT / "private" / "agent.log"
 
+# Companies the user added by name (see companies.py). Private, like the CV.
+USER_COMPANIES_PATH = PROJECT_ROOT / "private" / "companies.json"
+
+# --- Company scan (companies.py) -------------------------------------------
+
+# A position fits the scan if one of these words is in its title or its
+# experience level (whole words, any case). Claude can pass other words.
+SCAN_TITLE_WORDS = (
+    "junior", "jr", "student", "students", "intern", "interns", "internship",
+    "entry", "graduate", "graduates", "new grad",
+    "ג'וניור", "סטודנט", "סטודנטית", "סטודנטים", "מתמחה",
+)
+SCAN_MAX_WORKERS = 4  # job boards read at the same time
+SCAN_MAX_LISTED = 40  # positions listed in one scan result
+
 
 def get_api_key() -> str:
     """Return the Anthropic API key, or raise ConfigError if it is missing."""

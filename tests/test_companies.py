@@ -1,0 +1,211 @@
+"""Tests for the company lists and the scan. No network: HTTP is faked (see conftest.py)."""
+
+import json
+
+import pytest
+
+from job_agent import companies, config
+from job_agent.companies import Company, CompanyListError, greenhouse_guesses
+from job_agent.tools import execute_tool
+
+GH_API = "https://boards-api.greenhouse.io/v1/boards"
+COMEET_BOARD = "https://www.comeet.com/jobs/example/AA.001"
+COMEET_POSTING = COMEET_BOARD + "/backend-developer/BB.002"
+
+
+def gh_jobs(company, *jobs):
+    """A Greenhouse board API answer. Each job: (title, location)."""
+    return json.dumps({"jobs": [
+        {"title": title, "company_name": company, "location": {"name": location},
+         "updated_at": "2026-12-18T10:00:00-05:00",
+         "absolute_url": f"https://job-boards.greenhouse.io/x/jobs/{number}"}
+        for number, (title, location) in enumerate(jobs)
+    ]})
+
+
+def comeet_company_page(*positions):
+    """A Comeet company page. Each position: (title, city, country code, experience level)."""
+    items = [
+        {"name": title, "location": {"name": city, "country": country}, "experience_level": level,
+         "time_updated": "2026-12-19", "url_comeet_hosted_page": f"{COMEET_BOARD}/p/{number}"}
+        for number, (title, city, country, level) in enumerate(positions)
+    ]
+    return (
+        "<script>var COMPANY_DATA = {\"name\": \"Example Ltd\"};\n"
+        "var POSITION_DATA = null;\n"
+        f"var COMPANY_POSITIONS_DATA = {json.dumps(items)};</script>"
+    )
+
+
+@pytest.fixture
+def lists(tmp_path, monkeypatch):
+    """Empty default and user lists in a temporary folder."""
+    default_path = tmp_path / "default_companies.json"
+    default_path.write_text("[]")
+    monkeypatch.setattr(companies, "DEFAULT_COMPANIES_PATH", default_path)
+    monkeypatch.setattr(config, "USER_COMPANIES_PATH", tmp_path / "private" / "companies.json")
+
+    def set_default(*items):
+        default_path.write_text(json.dumps([vars(item) for item in items]))
+
+    return set_default
+
+
+# --- Finding a board by name ---------------------------------------------------
+
+
+def test_greenhouse_guesses():
+    assert greenhouse_guesses("Cato Networks Ltd") == ["catonetworks", "cato-networks", "catonetworksltd"]
+    assert greenhouse_guesses("Similarweb") == ["similarweb"]
+    assert greenhouse_guesses("וויקס") == []  # a Hebrew name cannot be guessed: search instead
+
+
+def test_find_company_by_guessing_the_greenhouse_board(web, lists):
+    web.pages[f"{GH_API}/catonetworks/jobs"] = (200, gh_jobs(
+        "Cato Networks", ("Junior Developer", "Tel Aviv"), ("Sales", "Chicago, IL")
+    ))
+
+    outcome = execute_tool("find_company", {"name": "Cato Networks"})
+
+    assert not outcome.is_error
+    assert "Found: Cato Networks (Greenhouse)" in outcome.content
+    assert "Open positions in Israel: 1 (of 2 in all)" in outcome.content
+    assert "Junior, student or intern positions among them: 1" in outcome.content
+    assert "confirm" in outcome.content
+
+
+def test_find_company_tells_claude_to_search_when_the_guess_fails(web, lists):
+    outcome = execute_tool("find_company", {"name": "Unknown Startup"})
+    assert "web_search" in outcome.content
+    assert all("greenhouse" in url for url in web.calls)  # only the free guesses were tried
+
+
+def test_find_company_from_a_comeet_posting_link_reads_the_company_page(web, lists):
+    web.pages[COMEET_BOARD] = (200, comeet_company_page(("Student QA", "Haifa", "IL", "Intern")))
+
+    outcome = execute_tool("find_company", {"name": "Example", "url": COMEET_POSTING})
+
+    assert "Found: Example Ltd (Comeet)" in outcome.content
+    assert f"Job board: {COMEET_BOARD}" in outcome.content
+
+
+# --- Changing the user's list -------------------------------------------------------
+
+
+def test_add_company_saves_the_name_from_the_job_board(web, lists):
+    web.pages[COMEET_BOARD] = (200, comeet_company_page())
+
+    outcome = execute_tool("add_company", {"board_url": COMEET_POSTING})
+
+    assert "Added Example Ltd" in outcome.content
+    saved = json.loads(config.USER_COMPANIES_PATH.read_text())
+    assert saved == [{"name": "Example Ltd", "source": "Comeet", "board_url": COMEET_BOARD}]
+
+
+def test_add_company_twice_keeps_one(web, lists):
+    web.pages[COMEET_BOARD] = (200, comeet_company_page())
+    execute_tool("add_company", {"board_url": COMEET_BOARD})
+
+    outcome = execute_tool("add_company", {"board_url": COMEET_BOARD})
+
+    assert "already on the company list" in outcome.content
+    assert len(companies.user_companies()) == 1
+
+
+def test_add_company_refuses_other_sites(web, lists):
+    outcome = execute_tool("add_company", {"board_url": "https://www.linkedin.com/company/x"})
+    assert outcome.is_error
+    assert web.calls == []
+
+
+def test_remove_company(web, lists):
+    web.pages[COMEET_BOARD] = (200, comeet_company_page())
+    execute_tool("add_company", {"board_url": COMEET_BOARD})
+
+    outcome = execute_tool("remove_company", {"name": "example ltd"})
+
+    assert "Removed Example Ltd" in outcome.content
+    assert companies.user_companies() == []
+
+
+def test_default_companies_cannot_be_removed_from_the_chat(lists):
+    lists(Company("Similarweb", "Greenhouse", "https://job-boards.greenhouse.io/similarweb"))
+    with pytest.raises(CompanyListError, match="default list"):
+        companies.remove("Similarweb")
+
+
+def test_damaged_list_is_a_clear_error(lists):
+    config.USER_COMPANIES_PATH.parent.mkdir(parents=True)
+    config.USER_COMPANIES_PATH.write_text("not json")
+    outcome = execute_tool("list_companies", {})
+    assert outcome.is_error
+    assert "damaged" in outcome.content
+
+
+# --- The scan --------------------------------------------------------------------
+
+
+def test_scan_keeps_fitting_positions_in_israel_from_both_lists(web, lists):
+    lists(Company("Similarweb", "Greenhouse", "https://job-boards.greenhouse.io/similarweb"))
+    web.pages[f"{GH_API}/similarweb/jobs"] = (200, gh_jobs(
+        "Similarweb",
+        ("Junior Data Analyst", "Tel Aviv"),
+        ("Junior Developer", "London"),  # not in Israel
+        ("Senior Engineer", "Tel Aviv"),  # not junior
+        ("Internal Tools Developer", "Herzliya"),  # "Internal" is not "intern"
+    ))
+    web.pages[COMEET_BOARD] = (200, comeet_company_page(
+        ("QA Engineer", "Haifa", "IL", "Entry-level"),  # fits by experience level
+        ("Backend Developer", "Haifa", "IL", "Senior"),
+    ))
+    execute_tool("add_company", {"board_url": COMEET_BOARD})
+
+    outcome = execute_tool("scan_companies", {})
+
+    text = outcome.content
+    assert "Scanned the job boards of 2 companies" in text
+    assert "Found 2" in text
+    assert "Similarweb | Junior Data Analyst | Tel Aviv" in text
+    assert "Example Ltd | QA Engineer | Haifa" in text
+    for left_out in ("London", "Senior Engineer", "Internal Tools", "Backend Developer"):
+        assert left_out not in text
+
+
+def test_scan_with_other_title_words(web, lists):
+    lists(Company("Similarweb", "Greenhouse", "https://job-boards.greenhouse.io/similarweb"))
+    web.pages[f"{GH_API}/similarweb/jobs"] = (200, gh_jobs(
+        "Similarweb", ("QA Automation Engineer", "Tel Aviv"), ("Junior Developer", "Tel Aviv")
+    ))
+
+    text = execute_tool("scan_companies", {"title_words": ["QA"]}).content
+
+    assert "QA Automation Engineer" in text
+    assert "Junior Developer" not in text
+
+
+def test_scan_reports_boards_it_could_not_read_and_goes_on(web, lists):
+    lists(
+        Company("Gone", "Greenhouse", "https://job-boards.greenhouse.io/gone"),
+        Company("Similarweb", "Greenhouse", "https://job-boards.greenhouse.io/similarweb"),
+    )
+    web.pages[f"{GH_API}/similarweb/jobs"] = (200, gh_jobs("Similarweb", ("Student Analyst", "Tel Aviv")))
+
+    text = execute_tool("scan_companies", {}).content
+
+    assert "Student Analyst" in text
+    assert "Could not read: Gone" in text
+
+
+def test_scan_with_no_companies(lists):
+    assert "no companies on the lists yet" in execute_tool("scan_companies", {}).content
+
+
+@pytest.mark.parametrize("bad", ["junior", [], [""], ["x"] * 21])
+def test_scan_rejects_bad_title_words(lists, bad):
+    assert execute_tool("scan_companies", {"title_words": bad}).is_error
+
+
+def test_the_default_list_in_the_repository_is_valid():
+    for company in companies.default_companies():
+        assert company.source in ("Comeet", "Greenhouse")
+        assert company.board_url.startswith("https://")
